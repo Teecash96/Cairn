@@ -24,6 +24,7 @@ export interface InboxRewardItem extends InboxTaskItem {
   amountUsdc?: string
   transactionHash?: string
   rewardedAt?: number
+  escrow?: boolean
 }
 
 export interface InboxBlockedItem {
@@ -171,19 +172,25 @@ export function buildWalletInbox(
         }
 
         if (task.reward && walletKey(task.reward.recipient) === address) {
-          inbox.rewardsReceived.push({
-            ...common,
-            label: task.reward.workerAddress ? 'USDC escrow reward' : 'Verified NIM reward',
-            amountLuna: task.reward.amountLuna,
-            amountUsdc: task.reward.amountUsdc,
-            transactionHash: task.reward.releaseTransactionHash ?? task.reward.transactionHash,
-            rewardedAt: task.reward.updatedAt ?? task.reward.createdAt,
-          })
+          const escrow = Boolean(task.reward.workerAddress)
+          // Escrow rewards count as received only after the owner approves and
+          // the contract releases the USDC. Legacy NIM rewards stay visible.
+          if (!escrow || task.reward.status === 'released') {
+            inbox.rewardsReceived.push({
+              ...common,
+              label: escrow ? 'USDC escrow reward' : 'Verified NIM reward',
+              amountLuna: task.reward.amountLuna,
+              amountUsdc: task.reward.amountUsdc,
+              transactionHash: task.reward.releaseTransactionHash ?? task.reward.transactionHash,
+              rewardedAt: task.reward.updatedAt ?? task.reward.createdAt,
+              escrow,
+            })
+          }
         }
       }
     }
 
-    for (const entry of team.activity) {
+    for (const entry of team.activity.filter((item) => !(item.action === 'submitted' && item.detail === 'Escrow reward proof_submitted'))) {
       let label: string | undefined
       if (entry.action === 'rewarded') {
         const rewardedTask = team.build.milestones.flatMap((milestone) => milestone.tasks)
