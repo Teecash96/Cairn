@@ -96,6 +96,89 @@ Then set these Worker values:
 - `PATCH /api/team/:teamId/tasks/:taskId` with `operation: "approve"` calls `approve`. Status becomes `released`.
 - The task board reads the reward status from the team record.
 
+## Key backup and recovery
+
+The deployed escrow contract uses one operator account. This testnet deployment
+uses:
+
+- Escrow contract: `CBOOCCWHW5AEGZ3TCENQGN4FB5GWU5YSI32BHFRSPC5ZC52YJIOAZMAI`
+- Operator address: `GDHFWUPWACXCOCVF4JKCEUKKWDSWRLFLCG4OTOWRF2R5PAMSCWZ32NLJ`
+
+The operator key is the only key that can call `create_task`, `submit_proof`,
+`approve`, or `cancel`. The contract constructor fixes the operator address, so
+the operator cannot be changed on the deployed contract. If the key is lost,
+USDC in open tasks cannot be released or refunded, and no new rewards can be
+created for this contract. Keep an encrypted backup off this machine.
+
+### Back up
+
+From the repo root, with the local identity in `cairn/.stellar/`:
+
+```sh
+scripts/backup-operator-key.sh ~/cairn-escrow-operator-backup.enc
+```
+
+The script asks for a strong passphrase (twice) and writes an AES-256 encrypted
+copy of `.stellar/identity/operator.toml` (the 24-word seed phrase). It does not
+print the seed phrase. Move the `.enc` file to a safe place that is not this
+laptop, such as a password manager attachment or an encrypted external drive.
+Keep the passphrase in a different safe place (for example a password manager
+entry), not next to the file.
+
+Alternative: store the seed phrase or secret key in a password manager. Run
+`stellar keys secret operator --config-dir .stellar` in your own terminal and
+save it as a secure note with the operator address. Never paste it into chat,
+an issue, a commit, or a log.
+
+### Recover on a new machine
+
+1. Install the Stellar CLI and clone this repo.
+2. Decrypt the backup into a fresh identity directory:
+
+   ```sh
+   mkdir -p cairn/.stellar/identity
+   chmod 700 cairn/.stellar
+   openssl enc -d -aes-256-cbc -pbkdf2 -iter 300000 \
+     -in ~/cairn-escrow-operator-backup.enc \
+     -out cairn/.stellar/identity/operator.toml
+   chmod 600 cairn/.stellar/identity/operator.toml
+   ```
+
+   If you saved only the secret key instead, add it with the CLI:
+   `stellar keys add operator --secret-key --config-dir cairn/.stellar` and
+   paste the `S...` key when prompted.
+
+3. Check the address. It must match the deployed operator:
+
+   ```sh
+   stellar keys address operator --config-dir cairn/.stellar
+   # expect GDHFWUPWACXCOCVF4JKCEUKKWDSWRLFLCG4OTOWRF2R5PAMSCWZ32NLJ
+   ```
+
+4. Put the key back into the Cloudflare Worker secret, from the `cairn` folder:
+
+   ```sh
+   stellar keys secret operator --config-dir .stellar | npx wrangler secret put STELLAR_ESCROW_SECRET
+   ```
+
+   The contract ID is already in `wrangler.toml`, so the contract does not need
+to be redeployed. Confirm with `npx wrangler secret list`.
+
+5. Keep the operator funded: it needs a little testnet XLM for fees, a trustline
+   for the `USDC` asset, and testnet USDC to fund new rewards.
+
+### Safety rules
+
+- `.stellar/` is gitignored. Never force-add it or commit the seed phrase,
+  secret key, or the decrypted backup.
+- Do not reuse this testnet key on mainnet. For mainnet, generate a new operator
+  and deploy a new contract.
+- If the key leaks, anyone with it can release escrowed funds to recorded worker
+  addresses or refund open tasks to the operator, but cannot send funds to a new
+  address. Because the operator is fixed at deploy time, rotate by deploying a
+  new escrow contract and updating `STELLAR_ESCROW_CONTRACT` and
+  `STELLAR_ESCROW_SECRET`.
+
 ## Known limits
 
 - Not audited. Testnet only for now.

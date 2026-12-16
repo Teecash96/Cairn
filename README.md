@@ -540,7 +540,7 @@ the run; the on-chain transactions remain.
 
 - **UI not clicked through in a browser.** The deployed API flow was tested with signed test wallets and a script, not by clicking the reward sheet and status badges in the app. Those changes pass type checks and tests, but we did not view them in a browser.
 - **Operator custody.** The Worker holds one Stellar secret key for all teams. Users do not sign Stellar transactions. Per-user Stellar wallets are the next step.
-- **Funding the operator** is manual. The operator account must hold testnet USDC (and a trustline for the asset) before rewards can be funded. There is no faucet or on-ramp in the app. The operator key is stored locally in `cairn/.stellar/` (gitignored) and is not backed up anywhere else.
+- **Funding the operator** is manual. The operator account must hold testnet USDC (and a trustline for the asset) before rewards can be funded. There is no faucet or on-ramp in the app. The operator key is stored locally in `cairn/.stellar/` (gitignored). Back it up with `scripts/backup-operator-key.sh` and follow the [key backup and recovery steps](contracts/task-escrow/README.md#key-backup-and-recovery).
 - **Legacy Nimiq screenshots and older docs.** The screenshots above, the social card, and some older docs still describe the Nimiq-only build. The public pages, privacy policy, and main product docs now describe the Stellar escrow. The usage dashboard does not count Stellar escrow rewards yet.
 - **Contract limits.** Not audited, testnet only, one token per deployment, task IDs are a counter, no delete function. See [known limits](contracts/task-escrow/README.md#known-limits).
 
@@ -575,6 +575,9 @@ wrangler secret put STELLAR_ESCROW_SECRET   # operator secret key (testnet only)
 ```
 
 `STELLAR_RPC_URL` defaults to `https://soroban-testnet.stellar.org`.
+
+Keep an encrypted backup of the operator key off this machine. See
+[key backup and recovery](contracts/task-escrow/README.md#key-backup-and-recovery).
 
 ## Licence
 
