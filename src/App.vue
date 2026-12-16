@@ -823,7 +823,7 @@ async function teamTaskAction(
     const messages = {
       assign: 'Task assignment saved',
       submit: 'Work submitted for approval',
-      approve: 'Work approved. The task can now be rewarded.',
+      approve: 'Work approved. Any escrowed reward was released.',
       return: 'Task returned with feedback',
     }
     notify(messages[operation], 'success')
@@ -1160,7 +1160,8 @@ function ownIt(): void {
           Protected team tracker
         </p>
         <p class="team-banner__body">
-          You are a {{ teamResult?.role === 'editor' ? 'Track editor' : 'Track viewer' }}. The private brief belongs to the owner.
+          <template v-if="teamResult?.role === 'owner'">You are the Track owner. The private brief belongs to you.</template>
+          <template v-else>You are a {{ teamResult?.role === 'editor' ? 'Track editor' : 'Track viewer' }}. The private brief belongs to the owner.</template>
         </p>
       </div>
     </template>

@@ -34,10 +34,10 @@ onMounted(() => select.value?.focus())
       <div class="reward-grab" aria-hidden="true" />
       <p class="eyebrow">Stellar USDC escrow</p>
       <h2 id="reward-title">Fund a task reward</h2>
-      <p class="muted">USDC goes into the Cairn escrow contract on Stellar. It is released to {{ shortAddress(recipient) }}'s Stellar address only after the proof is submitted and you approve it.</p>
+      <p class="muted">USDC goes into the Cairn escrow contract on Stellar. It is released to the Stellar address you enter for {{ shortAddress(recipient) }} only after the proof is submitted and you approve it.</p>
 
       <label class="field">
-        <span class="field__label">Completed task</span>
+        <span class="field__label">Open assigned task</span>
         <select ref="select" v-model="taskId" class="input" :disabled="busy">
           <option v-for="task in tasks" :key="task.id" :value="task.id">{{ task.text }}</option>
         </select>
