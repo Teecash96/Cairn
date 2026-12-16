@@ -38,6 +38,8 @@ export interface InboxActivityItem extends TeamActivity {
   teamId: string
   routeName: string
   actorIsWallet: boolean
+  /** Specific label for escrow reward events, when the task reward shows which step happened. */
+  label?: string
 }
 
 export interface WalletInboxData {
@@ -182,11 +184,25 @@ export function buildWalletInbox(
     }
 
     for (const entry of team.activity) {
+      let label: string | undefined
+      if (entry.action === 'rewarded') {
+        const rewardedTask = team.build.milestones.flatMap((milestone) => milestone.tasks)
+          .find((task) => task.id === entry.taskId)
+        const reward = rewardedTask?.reward
+        if (reward?.workerAddress) {
+          label = reward.status === 'released'
+            ? 'released the escrow reward'
+            : reward.status === 'refunded'
+              ? 'refunded the escrow reward'
+              : 'funded the escrow reward'
+        }
+      }
       inbox.activity.push({
         ...entry,
         teamId: team.teamId,
         routeName: team.name,
         actorIsWallet: walletKey(entry.address) === address,
+        ...(label ? { label } : {}),
       })
     }
   }

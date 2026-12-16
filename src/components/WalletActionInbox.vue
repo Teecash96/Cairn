@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { displayDate } from '../lib/tracker'
 import { relativeTime } from '../lib/plan'
 import { formatNim, shortAddress } from '../lib/units'
-import type { InboxTarget, WalletInboxData } from '../lib/inbox'
+import type { InboxActivityItem, InboxTarget, WalletInboxData } from '../lib/inbox'
 
 const {
   inbox,
@@ -41,7 +41,8 @@ function dueLabel(value: string | undefined): string {
   return value < new Date().toISOString().slice(0, 10) ? `Overdue ${displayDate(value)}` : `Due ${displayDate(value)}`
 }
 
-function activityLabel(action: string): string {
+function activityLabel(item: Pick<InboxActivityItem, 'action' | 'label'>): string {
+  if (item.label) return item.label
   return ({
     updated: 'updated the tracker',
     assigned: 'assigned a task',
@@ -49,7 +50,7 @@ function activityLabel(action: string): string {
     approved: 'approved work',
     returned: 'returned work',
     rewarded: 'sent a reward',
-  } as Record<string, string>)[action] ?? action.replace('_', ' ')
+  } as Record<string, string>)[item.action] ?? item.action.replace('_', ' ')
 }
 </script>
 
@@ -172,7 +173,7 @@ function activityLabel(action: string): string {
         <button v-for="item in inbox.activity.slice(0, 8)" :key="`${item.teamId}:${item.id}`" type="button" class="inbox-item inbox-item--activity" @click="emit('open-team', item.teamId)">
           <span class="activity-dot" aria-hidden="true" />
           <span class="inbox-item__body">
-            <strong>{{ item.actorIsWallet ? 'You' : shortAddress(item.address) }} {{ activityLabel(item.action) }}</strong>
+            <strong>{{ item.actorIsWallet ? 'You' : shortAddress(item.address) }} {{ activityLabel(item) }}</strong>
             <span>{{ item.routeName }} · {{ item.taskText || item.detail || 'Team tracker' }}</span>
             <span class="inbox-item__meta"><b>{{ relativeTime(item.createdAt) }}</b></span>
           </span>
