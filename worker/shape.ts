@@ -31,6 +31,8 @@ import type {
   PlanChanges,
   RealityCheckItem,
   RealityPriority,
+  RewardStatus,
+  TaskReward,
 } from './types'
 
 /** Matches `FLOW_MIN_STEPS`/`FLOW_MAX_STEPS`/`PRD_LIST_MAX` in src/lib/plan.ts. */
@@ -38,6 +40,62 @@ export const FLOW_MIN_STEPS = 5
 export const FLOW_MAX_STEPS = 8
 export const PRD_LIST_MAX = 5
 export const BUILD_SCOPE_MAX = 5
+
+const STELLAR_PAYOUT_ADDRESS = /^[GC][A-Z2-7]{55}$/
+const STELLAR_CONTRACT_ADDRESS = /^C[A-Z2-7]{55}$/
+const ESCROW_STATUSES: RewardStatus[] = ['funded', 'proof_submitted', 'released', 'refunded']
+const HEX32 = /^[0-9a-f]{64}$/
+
+/**
+ * Accept only known reward fields. Supports the new USDC escrow shape and the
+ * legacy direct NIM reward shape that older shared records may still carry.
+ */
+export function sanitizeReward(
+  raw: Record<string, unknown>,
+  recipient: string,
+  transactionHash: string,
+  createdAt: number,
+): TaskReward | null {
+  const workerAddress = typeof raw.workerAddress === 'string' ? raw.workerAddress : ''
+  const amountUsdc = typeof raw.amountUsdc === 'string' ? raw.amountUsdc : ''
+  const escrowTaskId = typeof raw.escrowTaskId === 'string' ? raw.escrowTaskId : ''
+  const contractId = typeof raw.contractId === 'string' ? raw.contractId : ''
+  const status = typeof raw.status === 'string' && ESCROW_STATUSES.includes(raw.status as RewardStatus)
+    ? raw.status as RewardStatus
+    : null
+
+  if (
+    STELLAR_PAYOUT_ADDRESS.test(workerAddress) && /^\d+(?:\.\d{1,7})?$/.test(amountUsdc)
+    && /^\d{1,20}$/.test(escrowTaskId) && STELLAR_CONTRACT_ADDRESS.test(contractId) && status
+  ) {
+    const proofHash = typeof raw.proofHash === 'string' && HEX32.test(raw.proofHash) ? raw.proofHash : undefined
+    const proofTransactionHash = typeof raw.proofTransactionHash === 'string' && HEX32.test(raw.proofTransactionHash) ? raw.proofTransactionHash : undefined
+    const releaseTransactionHash = typeof raw.releaseTransactionHash === 'string' && HEX32.test(raw.releaseTransactionHash) ? raw.releaseTransactionHash : undefined
+    const updatedAt = typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : undefined
+    return {
+      recipient,
+      workerAddress,
+      amountUsdc,
+      escrowTaskId,
+      contractId,
+      status,
+      transactionHash,
+      ...(proofHash ? { proofHash } : {}),
+      ...(proofTransactionHash ? { proofTransactionHash } : {}),
+      ...(releaseTransactionHash ? { releaseTransactionHash } : {}),
+      createdAt,
+      ...(updatedAt ? { updatedAt } : {}),
+    }
+  }
+
+  if (
+    typeof raw.amountLuna === 'number' && Number.isSafeInteger(raw.amountLuna) && raw.amountLuna >= 1
+    && workerAddress === ''
+  ) {
+    return { recipient, amountLuna: raw.amountLuna, transactionHash, createdAt }
+  }
+  return null
+}
 export const BUILD_MILESTONE_COUNT = 3
 export const BUILD_TASK_MIN = 8
 export const BUILD_TASK_MAX = 12
@@ -345,9 +403,8 @@ export function clampSharedBuild(value: unknown, id: string, preserveTaskIds = f
         ? rewardRaw.transactionHash.toLowerCase()
         : ''
       const reward = rewardRaw && /^NQ[0-9A-Z]{34}$/.test(recipient) && /^[0-9a-f]{64}$/.test(transactionHash)
-        && typeof rewardRaw.amountLuna === 'number' && Number.isSafeInteger(rewardRaw.amountLuna) && rewardRaw.amountLuna >= 1
         && typeof rewardRaw.createdAt === 'number' && Number.isFinite(rewardRaw.createdAt)
-        ? { recipient, amountLuna: rewardRaw.amountLuna, transactionHash, createdAt: rewardRaw.createdAt }
+        ? sanitizeReward(rewardRaw, recipient, transactionHash, rewardRaw.createdAt)
         : null
       const assignee = typeof task.assignee === 'string' ? task.assignee.replace(/\s+/g, '').toUpperCase() : ''
       const approvalStatus = task.approvalStatus === 'pending' || task.approvalStatus === 'approved' || task.approvalStatus === 'changes_requested'

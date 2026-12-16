@@ -176,6 +176,7 @@ export type ApiErrorCode =
   | 'auth_required'
   | 'forbidden'
   | 'conflict'
+  | 'escrow_failed'
   | 'server'
 
 export class ApiError extends Error {
@@ -234,7 +235,7 @@ export function hasAuthToken(address: string): boolean {
 }
 
 /** Generation can take a while; everything else should be quick. */
-const TIMEOUT_MS = { generate: 60_000, payment: 20_000, default: 15_000 }
+const TIMEOUT_MS = { generate: 60_000, payment: 20_000, team: 45_000, default: 15_000 }
 
 interface ErrorBody {
   error?: string
@@ -259,6 +260,7 @@ function isErrorCode(value: unknown): value is ApiErrorCode {
       'auth_required',
       'forbidden',
       'conflict',
+      'escrow_failed',
       'server',
     ].includes(value)
   )
@@ -478,17 +480,18 @@ export function updateTeamTracker(
   })
 }
 
+/** Fund a USDC escrow task on Stellar for an approved teammate. */
 export function recordTeamReward(teamId: string, body: {
   taskId: string
   recipient: string
-  amountLuna: number
-  receipt: string
+  workerAddress: string
+  amountUsdc: string
   revision: number
 }): Promise<TeamResult> {
   return request<TeamResult>(`/team/${encodeURIComponent(teamId)}/rewards`, {
     method: 'POST',
     body: JSON.stringify(body),
-    timeoutMs: TIMEOUT_MS.payment,
+    timeoutMs: TIMEOUT_MS.team,
     auth: true,
   })
 }

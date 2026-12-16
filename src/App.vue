@@ -65,7 +65,6 @@ import {
 } from './lib/plan'
 import type { TeamPanelState } from './components/Workspace.vue'
 import { useSession } from './lib/session'
-import { clearPendingReward, loadPendingReward, savePendingReward } from './lib/payment-session'
 import { mergeRefinement, snapshotPlan } from './lib/refinement'
 import { createExamplePlan } from './lib/example'
 import { stubGenerate, stubRefinement } from './lib/stub'
@@ -130,7 +129,6 @@ const rewardRecipient = ref<string | null>(null)
 const rewardBusy = ref(false)
 const rewardStatus = ref('')
 const rewardError = ref<string | null>(null)
-const rewardPending = ref(loadPendingReward())
 let teamSyncTimer: ReturnType<typeof setTimeout> | undefined
 
 const walletInbox = computed(() => buildWalletInbox(plans.value, walletTeams.value, session.address.value))
@@ -638,13 +636,9 @@ function openTeamReward(address: string): void {
   const plan = rewardPlan.value
   if (!plan) return
   const available = plan.build.milestones.flatMap((milestone) => milestone.tasks)
-    .some((task) => task.status === 'done' && task.approvalStatus === 'approved' && task.assignee === address && !task.reward)
+    .some((task) => task.status !== 'done' && task.approvalStatus !== 'approved' && task.assignee === address && !task.reward)
   if (!available) {
-    notify('Complete an unrewarded task first.', 'info')
-    return
-  }
-  if (rewardPending.value && rewardPending.value.recipient !== address) {
-    notify('Finish checking the pending teammate reward first.', 'info')
+    notify('Assign an open, unrewarded task to this teammate first.', 'info')
     return
   }
   rewardRecipient.value = address
@@ -659,75 +653,27 @@ function closeTeamReward(): void {
   rewardStatus.value = ''
 }
 
-async function sendTeamReward(value: { taskId: string; amountLuna: number }): Promise<void> {
+async function sendTeamReward(value: { taskId: string; amountUsdc: string; workerAddress: string }): Promise<void> {
   const teamId = activeOwnerTeamId()
   const recipient = rewardRecipient.value
   const plan = rewardPlan.value
   const state = teamResult.value
   if (!teamId || !recipient || !plan || !state || rewardBusy.value) return
   const task = plan.build.milestones.flatMap((milestone) => milestone.tasks).find((item) => item.id === value.taskId)
-  if (!task || task.status !== 'done' || task.approvalStatus !== 'approved' || task.assignee !== recipient || task.reward) return
+  if (!task || task.status === 'done' || task.approvalStatus === 'approved' || task.assignee !== recipient || task.reward) return
 
   rewardBusy.value = true
   rewardError.value = null
-  rewardStatus.value = 'Confirm the direct payment in your Nimiq wallet.'
+  rewardStatus.value = 'Funding the USDC escrow task on Stellar…'
   try {
-    if (!(await requireAuth())) throw new Error(session.lastError.value ?? 'Connect your wallet to send the reward.')
-    const existing = rewardPending.value
-    let receipt: string
-    let revision: number
-    if (existing) {
-      if (existing.teamId !== teamId || existing.taskId !== task.id || existing.recipient !== recipient || existing.amountLuna !== value.amountLuna) {
-        throw new Error('Finish checking the pending teammate reward before sending another one.')
-      }
-      receipt = existing.receipt
-      revision = existing.revision
-    } else {
-      const payment = await session.pay(recipient, value.amountLuna, `Cairn reward: ${task.text.slice(0, 48)}`)
-      if (!payment) throw new Error(session.lastError.value ?? 'The reward was not sent.')
-      receipt = payment.receipt
-      revision = state.revision
-      rewardPending.value = { teamId, taskId: task.id, recipient, amountLuna: value.amountLuna, receipt, revision }
-      savePendingReward(rewardPending.value)
-    }
-
-    rewardStatus.value = 'Payment sent. Waiting for one network confirmation…'
-    const delays = [0, 3_000, 5_000, 8_000, 12_000, 15_000, 20_000, 25_000]
-    let result: TeamResult | null = null
-    for (const delay of delays) {
-      if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
-      try {
-        result = await recordTeamReward(teamId, {
-          taskId: task.id,
-          recipient,
-          amountLuna: value.amountLuna,
-          receipt,
-          revision,
-        })
-        break
-      } catch (error) {
-        if (error instanceof ApiError && error.code === 'payment_not_found') continue
-        if (error instanceof ApiError && error.code === 'conflict') {
-          const refreshed = await getTeam(teamId)
-          teamResult.value = refreshed
-          const recorded = refreshed.build.milestones.flatMap((milestone) => milestone.tasks)
-            .find((candidate) => candidate.id === task.id)?.reward
-          if (recorded?.transactionHash) {
-            result = refreshed
-            break
-          }
-          revision = refreshed.revision
-          rewardPending.value = { teamId, taskId: task.id, recipient, amountLuna: value.amountLuna, receipt, revision }
-          savePendingReward(rewardPending.value)
-          continue
-        }
-        throw error
-      }
-    }
-    if (!result) throw new Error('The payment is still pending. Use Resume confirmation later. Cairn will not ask you to pay again.')
-
-    rewardPending.value = null
-    clearPendingReward()
+    if (!(await requireAuth())) throw new Error(session.lastError.value ?? 'Connect your wallet to fund the reward.')
+    const result = await recordTeamReward(teamId, {
+      taskId: task.id,
+      recipient,
+      workerAddress: value.workerAddress,
+      amountUsdc: value.amountUsdc,
+      revision: state.revision,
+    })
     teamResult.value = result
     if (teamPlan.value?.teamId === teamId) {
       teamPlan.value.build = hydratePublicBuild(result.build)
@@ -737,11 +683,14 @@ async function sendTeamReward(value: { taskId: string; amountLuna: number }): Pr
       applyTeamAccountability(current.value, result.build)
       flush()
     }
-    rewardStatus.value = 'Reward confirmed and attached to the completed task.'
-    notify('Teammate reward confirmed', 'success')
+    rewardStatus.value = 'USDC is in escrow. The worker submits proof, then your approval releases the reward.'
+    notify('Escrow reward funded on Stellar', 'success')
     await new Promise((resolve) => setTimeout(resolve, 900))
     rewardRecipient.value = null
   } catch (error) {
+    if (error instanceof ApiError && error.code === 'conflict') {
+      try { teamResult.value = await getTeam(teamId) } catch { /* keep the error visible */ }
+    }
     rewardError.value = messageOf(error)
   } finally {
     rewardBusy.value = false
@@ -755,10 +704,6 @@ async function deleteOwnerTeam(): Promise<void> {
   teamLoading.value = true
   try {
     await deleteTeamWorkspace(teamId)
-    if (rewardPending.value?.teamId === teamId) {
-      rewardPending.value = null
-      clearPendingReward()
-    }
     delete plan.teamId
     teamResult.value = null
     flush()
@@ -1345,13 +1290,10 @@ function ownIt(): void {
   <RewardSheet
     v-if="rewardRecipient && rewardPlan"
     :recipient="rewardRecipient"
-    :tasks="rewardPlan.build.milestones.flatMap((milestone) => milestone.tasks).filter((task) => task.status === 'done' && task.approvalStatus === 'approved' && task.assignee === rewardRecipient && !task.reward).map((task) => ({ id: task.id, text: task.text }))"
+    :tasks="rewardPlan.build.milestones.flatMap((milestone) => milestone.tasks).filter((task) => task.status !== 'done' && task.approvalStatus !== 'approved' && task.assignee === rewardRecipient && !task.reward).map((task) => ({ id: task.id, text: task.text }))"
     :busy="rewardBusy"
     :status="rewardStatus"
     :error="rewardError"
-    :pending="Boolean(rewardPending)"
-    :initial-task-id="rewardPending?.taskId"
-    :initial-amount-luna="rewardPending?.amountLuna"
     @send="sendTeamReward"
     @close="closeTeamReward"
   />

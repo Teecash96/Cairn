@@ -8,6 +8,7 @@ import { CreditLedgerUnavailable, redeemCredits, readCredits, stateOf } from './
 import { fail, corsHeaders, isLocalHost, json, normalizeAddress, readJson, securityHeaders } from './http'
 import { generateWithGemini, refineWithGemini } from './generate'
 import { inspectPayment, type PaymentInspection } from './payments'
+import { approveEscrowTask, cancelEscrowTask, createEscrowTask, EscrowError, isValidStellarAddress, parseUsdc, proofHashHex, submitEscrowProof } from './escrow'
 import { clampPlan, isInvalid, readPlanInput } from './shape'
 import { createShare, publicPlan, readShare, revokeShare } from './share'
 import { addMember, createTeam, deleteTeam, getTeam, listTeams, recordReward, removeMember, TeamError, updateMember, updateTeamTask, updateTracker } from './team'
@@ -363,10 +364,33 @@ async function handleTeamTask(env: Env, request: Request, teamId: string, taskId
   }
   if (await tooFastByKey(env, session.address, 'team-task', 40)) return fail('rate_limited', 'Please wait before changing another task.', 429, cors)
   try {
+    // Load the task first so an escrowed reward can move on Stellar before the
+    // Worker records the new state in the team workspace.
+    const baseUrl = teamBaseUrl(env, request)
+    const team = await getTeam(env, teamId, session.address, baseUrl)
+    const task = team.build.milestones.flatMap((milestone) => milestone.tasks).find((candidate) => candidate.id === taskId)
+    let escrow: { status: 'proof_submitted' | 'released'; transactionHash: string; proofHash?: string } | undefined
+
+    if (operation === 'approve' && task?.reward?.status === 'funded') {
+      return fail('conflict', 'The teammate must submit proof before you approve the reward.', 409, cors)
+    }
+    if (operation === 'submit' && task?.reward?.status === 'funded' && task.reward.escrowTaskId) {
+      if (typeof raw.note !== 'string' || raw.note.trim().length < 2) {
+        return fail('invalid_request', 'Add a short completion note or proof link.', 400, cors)
+      }
+      const proofHash = await proofHashHex(raw.note.trim())
+      const submitted = await submitEscrowProof(env, task.reward.escrowTaskId, proofHash)
+      escrow = { status: 'proof_submitted', transactionHash: submitted.transactionHash, proofHash }
+    } else if (operation === 'approve' && task?.reward?.status === 'proof_submitted' && task.reward.escrowTaskId) {
+      const approved = await approveEscrowTask(env, task.reward.escrowTaskId)
+      escrow = { status: 'released', transactionHash: approved.transactionHash }
+    }
+
     const result = await updateTeamTask(env, teamId, session.address, taskId, operation, {
       assignee: raw.assignee,
       note: raw.note,
-    }, teamBaseUrl(env, request))
+      ...(escrow ? { escrow } : {}),
+    }, baseUrl)
     const usageEvent: Record<typeof operation, UsageEvent> = {
       assign: 'task_assigned',
       submit: 'work_submitted',
@@ -376,6 +400,7 @@ async function handleTeamTask(env: Env, request: Request, teamId: string, taskId
     await recordUsage(env, session.address, usageEvent[operation])
     return json(result, 200, cors)
   } catch (error) {
+    if (error instanceof EscrowError) return fail('escrow_failed', error.message, error.status, cors)
     return teamFailure(error, cors)
   }
 }
@@ -397,46 +422,63 @@ async function handleTeamTracker(env: Env, request: Request, teamId: string, cor
 
 async function handleTeamReward(env: Env, request: Request, teamId: string, cors: Record<string, string>): Promise<Response> {
   const raw = bodyRecord(await readJson(request, 16 * 1024))
-  if (!raw || typeof raw.receipt !== 'string' || raw.receipt.length < 1 || raw.receipt.length > 4096) {
-    return fail('invalid_request', 'The reward details are invalid.', 400, cors)
-  }
+  if (!raw) return fail('invalid_request', 'The reward request is invalid.', 400, cors)
   const session = await requireSession(env, request)
   if (!session) return authRequired(cors)
   const recipient = normalizeAddress(raw.recipient)
-  const amountLuna = raw.amountLuna
-  if (!recipient || typeof amountLuna !== 'number' || !Number.isSafeInteger(amountLuna) || amountLuna < 1 || amountLuna > 100_000_000_000) {
-    return fail('invalid_request', 'Enter a valid NIM reward.', 400, cors)
+  const workerAddress = typeof raw.workerAddress === 'string' ? raw.workerAddress.trim() : ''
+  const amount = parseUsdc(raw.amountUsdc)
+  if (!recipient || !isValidStellarAddress(workerAddress) || !workerAddress.startsWith('G') || !amount) {
+    return fail('invalid_request', 'Enter a valid USDC reward and Stellar worker address.', 400, cors)
   }
   try {
     const team = await getTeam(env, teamId, session.address, teamBaseUrl(env, request))
     const taskId = typeof raw.taskId === 'string' ? raw.taskId : ''
     const task = team.build.milestones.flatMap((milestone) => milestone.tasks).find((candidate) => candidate.id === taskId)
-    if (team.role !== 'owner') return fail('forbidden', 'Only the team owner can record rewards.', 403, cors)
+    if (team.role !== 'owner') return fail('forbidden', 'Only the team owner can fund rewards.', 403, cors)
     if (!team.members.some((member) => member.address === recipient)) {
       return fail('invalid_request', 'Rewards can only be sent to a current team member.', 400, cors)
     }
-    if (!task || task.status !== 'done') return fail('invalid_request', 'Choose a completed team task.', 400, cors)
-    if (task.assignee !== recipient || task.approvalStatus !== 'approved') return fail('invalid_request', 'Reward only the approved assignee.', 400, cors)
+    if (!task || task.status === 'done' || task.approvalStatus === 'approved') {
+      return fail('invalid_request', 'Fund the reward on an open task before approval.', 400, cors)
+    }
+    if (task.assignee !== recipient) return fail('invalid_request', 'Reward only the assigned editor.', 400, cors)
     if (task.reward) return fail('conflict', 'That task already has a recorded reward.', 409, cors)
   } catch (error) {
     return teamFailure(error, cors)
   }
-  if (await tooFastByKey(env, session.address, 'team-reward', 60)) return fail('rate_limited', 'Please wait before checking the reward again.', 429, cors)
-  const config = { ...readConfig(env), payTo: recipient }
-  const inspection = await inspectPayment(config, session.address, amountLuna, raw.receipt)
-  if (inspection?.status === 'wrong_wallet') return fail('payment_wrong_wallet', 'The reward came from a different wallet.', 409, cors)
-  if (inspection?.status !== 'verified') return fail('payment_not_found', 'The reward is not visible on the network yet.', 402, cors)
+  if (await tooFastByKey(env, session.address, 'team-reward', 60)) return fail('rate_limited', 'Please wait before funding another reward.', 429, cors)
+
+  // Move the USDC reward into the escrow contract before recording it.
+  let created: { escrowTaskId: string; transactionHash: string; contractId: string }
+  try {
+    created = await createEscrowTask(env, { worker: workerAddress, stroops: amount.stroops })
+  } catch (error) {
+    if (error instanceof EscrowError) return fail('escrow_failed', error.message, error.status, cors)
+    throw error
+  }
+
   try {
     const result = await recordReward(env, teamId, session.address, {
       taskId: raw.taskId,
       recipient,
-      amountLuna,
-      transactionHash: inspection.hash,
+      workerAddress,
+      amountUsdc: amount.usdc,
+      escrowTaskId: created.escrowTaskId,
+      contractId: created.contractId,
+      transactionHash: created.transactionHash,
       revision: raw.revision,
     }, teamBaseUrl(env, request))
-    await recordUsage(env, session.address, 'reward_confirmed', { rewardedLuna: amountLuna })
+    await recordUsage(env, session.address, 'reward_confirmed')
     return json(result, 200, cors)
   } catch (error) {
+    // The team record was not updated. Refund the new escrow task so the USDC
+    // is not left locked in a task that Cairn does not track.
+    try {
+      await cancelEscrowTask(env, created.escrowTaskId)
+    } catch {
+      /* Best effort. The Worker log keeps the operation category only. */
+    }
     return teamFailure(error, cors)
   }
 }

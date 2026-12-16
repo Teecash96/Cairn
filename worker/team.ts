@@ -11,7 +11,7 @@
  */
 import { clampTeamBuild } from './shape'
 import { normalizeAddress, token } from './http'
-import type { Env, PublicBuildPlan, TeamActivity, TeamMember, TeamRecord, TeamRole } from './types'
+import type { Env, PublicBuildPlan, TaskReward, TeamActivity, TeamMember, TeamRecord, TeamRole } from './types'
 
 const TEAM_TTL = 60 * 60 * 24 * 365
 const MAX_MEMBERS = 20
@@ -396,42 +396,12 @@ async function rawUpdateTracker(
 async function rawRecordReward(
   env: Env,
   teamId: string,
-  ownerValue: string,
-  taskIdValue: unknown,
-  recipientValue: unknown,
-  amountValue: unknown,
-  hashValue: unknown,
-  revisionValue: unknown,
-  appUrl: string,
+  command: Extract<TeamCommand, { action: 'record-reward' }>,
 ): Promise<TeamView> {
-  const owner = normalizeAddress(ownerValue)
-  const recipient = normalizeAddress(recipientValue)
-  const taskId = typeof taskIdValue === 'string' ? taskIdValue : ''
-  const transactionHash = typeof hashValue === 'string' ? hashValue.toLowerCase() : ''
-  if (!owner || !recipient || !Number.isSafeInteger(amountValue) || (amountValue as number) < 1 ||
-      !/^[0-9a-f]{64}$/.test(transactionHash) || !Number.isInteger(revisionValue)) {
-    throw new TeamError('invalid_request', 'The reward details are invalid.', 400)
-  }
   const record = recordOrThrow(await readRecord(env, teamId))
-  requireOwner(record, owner)
-  if (!record.members.some((member) => member.address === recipient)) {
-    throw new TeamError('invalid_request', 'Rewards can only be sent to a current team member.', 400)
-  }
-  if (revisionValue !== record.revision) throw new TeamError('conflict', 'This tracker changed. Refresh before recording the reward.', 409)
-  const allTasks = record.build.milestones.flatMap((milestone) => milestone.tasks)
-  const task = allTasks.find((candidate) => candidate.id === taskId)
-  if (!task || task.status !== 'done') throw new TeamError('invalid_request', 'Choose a completed team task.', 400)
-  if (task.assignee !== recipient || task.approvalStatus !== 'approved') throw new TeamError('invalid_request', 'Reward only the approved assignee.', 400)
-  if (task.reward) throw new TeamError('conflict', 'That task already has a recorded reward.', 409)
-  if (allTasks.some((candidate) => candidate.reward?.transactionHash === transactionHash)) {
-    throw new TeamError('conflict', 'That NIM transaction is already attached to a task.', 409)
-  }
-  task.reward = { recipient, amountLuna: amountValue as number, transactionHash, createdAt: Date.now() }
-  record.revision += 1
-  record.updatedAt = Date.now()
-  record.activity = appendActivity(record, { address: owner, action: 'rewarded', taskId: task.id, taskText: task.text, detail: recipient })
-  await writeRecord(env, record)
-  return viewOf(record, owner, appUrl)
+  const result = applyTeamCommand(record, command)
+  if (result.changed) await writeRecord(env, result.record)
+  return viewOf(result.record, result.address, command.appUrl)
 }
 
 async function rawDeleteTeam(env: Env, teamId: string, ownerValue: string, appUrl: string): Promise<TeamView> {
@@ -519,15 +489,116 @@ function applyTaskAction(
   }
 }
 
+type EscrowStatus = 'proof_submitted' | 'released' | 'refunded'
+
+interface EscrowStatusInput {
+  status: EscrowStatus
+  proofHash?: unknown
+  transactionHash: unknown
+}
+
+function escrowRewardOf(input: {
+  recipient: string
+  workerAddress: unknown
+  amountUsdc: unknown
+  escrowTaskId: unknown
+  contractId: unknown
+  transactionHash: unknown
+}): TaskReward {
+  const workerAddress = typeof input.workerAddress === 'string' ? input.workerAddress : ''
+  const amountUsdc = typeof input.amountUsdc === 'string' ? input.amountUsdc : ''
+  const escrowTaskId = typeof input.escrowTaskId === 'string' ? input.escrowTaskId : ''
+  const contractId = typeof input.contractId === 'string' ? input.contractId : ''
+  const transactionHash = typeof input.transactionHash === 'string' ? input.transactionHash.toLowerCase() : ''
+  if (
+    !/^G[A-Z2-7]{55}$/.test(workerAddress)
+    || !/^\d{1,9}(?:\.\d{1,7})?$/.test(amountUsdc) || Number(amountUsdc) <= 0
+    || !/^\d{1,20}$/.test(escrowTaskId)
+    || !/^C[A-Z2-7]{55}$/.test(contractId)
+    || !/^[0-9a-f]{64}$/.test(transactionHash)
+  ) {
+    throw new TeamError('invalid_request', 'The reward details are invalid.', 400)
+  }
+  return {
+    recipient: input.recipient,
+    workerAddress,
+    amountUsdc,
+    escrowTaskId,
+    contractId,
+    status: 'funded',
+    transactionHash,
+    createdAt: Date.now(),
+  }
+}
+
+function applyRewardStatus(
+  record: TeamRecord,
+  actor: string,
+  taskId: string,
+  input: EscrowStatusInput,
+): CommandResult {
+  const access = requireAccess(record, actor)
+  const hash = typeof input.transactionHash === 'string' ? input.transactionHash.toLowerCase() : ''
+  if (!/^[0-9a-f]{64}$/.test(hash)) throw new TeamError('invalid_request', 'The reward transaction hash is invalid.', 400)
+  const task = record.build.milestones.flatMap((milestone) => milestone.tasks).find((candidate) => candidate.id === taskId)
+  if (!task) throw new TeamError('not_found', 'That team task does not exist.', 404)
+  const reward = task.reward
+  if (!reward?.escrowTaskId || !reward.status) {
+    throw new TeamError('conflict', 'This task has no escrowed reward.', 409)
+  }
+  const now = Date.now()
+  let next: TaskReward
+  let action: TeamActivity['action']
+  if (input.status === 'proof_submitted') {
+    if (task.assignee !== actor) throw new TeamError('forbidden', 'Only the assigned editor can submit this task.', 403)
+    if (reward.status !== 'funded') throw new TeamError('conflict', 'This escrow reward is not waiting for a proof.', 409)
+    const proofHash = typeof input.proofHash === 'string' ? input.proofHash : ''
+    if (!/^[0-9a-f]{64}$/.test(proofHash)) throw new TeamError('invalid_request', 'The proof hash is invalid.', 400)
+    next = { ...reward, status: 'proof_submitted', proofHash, proofTransactionHash: hash, updatedAt: now }
+    action = 'submitted'
+  } else if (input.status === 'released') {
+    if (access !== 'owner') throw new TeamError('forbidden', 'Only the team owner can approve a reward.', 403)
+    if (reward.status !== 'proof_submitted') throw new TeamError('conflict', 'This escrow reward has no proof to approve.', 409)
+    next = { ...reward, status: 'released', releaseTransactionHash: hash, updatedAt: now }
+    action = 'rewarded'
+  } else if (input.status === 'refunded') {
+    if (access !== 'owner') throw new TeamError('forbidden', 'Only the team owner can refund a reward.', 403)
+    if (reward.status !== 'funded') throw new TeamError('conflict', 'Only a funded escrow reward can be refunded.', 409)
+    next = { ...reward, status: 'refunded', updatedAt: now }
+    action = 'updated'
+  } else {
+    throw new TeamError('invalid_request', 'The reward status is invalid.', 400)
+  }
+  return {
+    address: actor,
+    changed: true,
+    record: {
+      ...record,
+      build: {
+        ...record.build,
+        milestones: record.build.milestones.map((milestone) => ({
+          ...milestone,
+          tasks: milestone.tasks.map((candidate) => candidate.id === taskId
+            ? { ...candidate, reward: next }
+            : { ...candidate }),
+        })),
+      },
+      revision: record.revision + 1,
+      updatedAt: now,
+      activity: appendActivity(record, { address: actor, action, taskId: task.id, taskText: task.text, detail: `Escrow reward ${input.status}` }),
+    },
+  }
+}
+
 type TeamCommand =
   | { action: 'get'; teamId: string; address: string; appUrl: string }
   | { action: 'add'; teamId: string; owner: string; member: unknown; role: unknown; appUrl: string }
   | { action: 'update-member'; teamId: string; owner: string; member: unknown; role: unknown; appUrl: string }
   | { action: 'remove'; teamId: string; owner: string; member: unknown; appUrl: string }
   | { action: 'update-tracker'; teamId: string; address: string; build: unknown; revision: unknown; appUrl: string }
-  | { action: 'record-reward'; teamId: string; owner: string; taskId: unknown; recipient: unknown; amountLuna: unknown; transactionHash: unknown; revision: unknown; appUrl: string }
+  | { action: 'record-reward'; teamId: string; owner: string; taskId: unknown; recipient: unknown; workerAddress: unknown; amountUsdc: unknown; escrowTaskId: unknown; contractId: unknown; transactionHash: unknown; revision: unknown; appUrl: string }
   | { action: 'delete-team'; teamId: string; owner: string; appUrl: string }
-  | { action: 'task'; teamId: string; address: string; taskId: string; operation: TaskOperation; assignee?: unknown; note?: unknown; appUrl: string }
+  | { action: 'task'; teamId: string; address: string; taskId: string; operation: TaskOperation; assignee?: unknown; note?: unknown; escrow?: EscrowStatusInput; appUrl: string }
 
 interface CommandResult {
   record: TeamRecord
@@ -644,9 +715,7 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
       const owner = normalizeAddress(command.owner)
       const recipient = normalizeAddress(command.recipient)
       const taskId = typeof command.taskId === 'string' ? command.taskId : ''
-      const transactionHash = typeof command.transactionHash === 'string' ? command.transactionHash.toLowerCase() : ''
-      if (!owner || !recipient || !Number.isSafeInteger(command.amountLuna) || (command.amountLuna as number) < 1 ||
-          !/^[0-9a-f]{64}$/.test(transactionHash) || !Number.isInteger(command.revision)) {
+      if (!owner || !recipient || !Number.isInteger(command.revision)) {
         throw new TeamError('invalid_request', 'The reward details are invalid.', 400)
       }
       requireOwner(record, owner)
@@ -656,11 +725,21 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
       if (command.revision !== record.revision) throw new TeamError('conflict', 'This tracker changed. Refresh before recording the reward.', 409)
       const allTasks = record.build.milestones.flatMap((milestone) => milestone.tasks)
       const task = allTasks.find((candidate) => candidate.id === taskId)
-      if (!task || task.status !== 'done') throw new TeamError('invalid_request', 'Choose a completed team task.', 400)
-      if (task.assignee !== recipient || task.approvalStatus !== 'approved') throw new TeamError('invalid_request', 'Reward only the approved assignee.', 400)
+      if (!task || task.status === 'done' || task.approvalStatus === 'approved') {
+        throw new TeamError('invalid_request', 'Fund the reward on an open task before approval.', 400)
+      }
+      if (task.assignee !== recipient) throw new TeamError('invalid_request', 'Reward only the assigned editor.', 400)
       if (task.reward) throw new TeamError('conflict', 'That task already has a recorded reward.', 409)
-      if (allTasks.some((candidate) => candidate.reward?.transactionHash === transactionHash)) {
-        throw new TeamError('conflict', 'That NIM transaction is already attached to a task.', 409)
+      const reward = escrowRewardOf({
+        recipient,
+        workerAddress: command.workerAddress,
+        amountUsdc: command.amountUsdc,
+        escrowTaskId: command.escrowTaskId,
+        contractId: command.contractId,
+        transactionHash: command.transactionHash,
+      })
+      if (allTasks.some((candidate) => candidate.reward?.transactionHash === reward.transactionHash)) {
+        throw new TeamError('conflict', 'That Stellar transaction is already attached to a task.', 409)
       }
       const now = Date.now()
       return {
@@ -673,7 +752,7 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
             milestones: record.build.milestones.map((milestone) => ({
               ...milestone,
               tasks: milestone.tasks.map((candidate) => candidate.id === taskId
-                ? { ...candidate, reward: { recipient, amountLuna: command.amountLuna as number, transactionHash, createdAt: now } }
+                ? { ...candidate, reward }
                 : { ...candidate }),
             })),
           },
@@ -689,7 +768,16 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
           !['assign', 'submit', 'approve', 'return'].includes(command.operation)) {
         throw new TeamError('invalid_request', 'The task action is invalid.', 400)
       }
-      return { address, changed: true, record: applyTaskAction(record, address, command.taskId, command.operation, command.assignee, command.note) }
+      let result: CommandResult = {
+        address,
+        changed: true,
+        record: applyTaskAction(record, address, command.taskId, command.operation, command.assignee, command.note),
+      }
+      if (command.escrow) {
+        const escrowResult = applyRewardStatus(result.record, address, command.taskId, command.escrow)
+        result = { ...escrowResult, address }
+      }
+      return result
     }
     case 'delete-team': {
       const owner = normalizeAddress(command.owner)
@@ -702,12 +790,10 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
 }
 
 async function rawTaskAction(env: Env, command: Extract<TeamCommand, { action: 'task' }>): Promise<TeamView> {
-  const address = normalizeAddress(command.address)
-  if (!address) throw new TeamError('invalid_request', 'The wallet address is invalid.', 400)
   const record = recordOrThrow(await readRecord(env, command.teamId))
-  const next = applyTaskAction(record, address, command.taskId, command.operation, command.assignee, command.note)
-  await writeRecord(env, next)
-  return viewOf(next, address, command.appUrl)
+  const result = applyTeamCommand(record, command)
+  await writeRecord(env, result.record)
+  return viewOf(result.record, result.address, command.appUrl)
 }
 
 async function performTeamCommand(env: Env, command: TeamCommand): Promise<TeamView> {
@@ -723,7 +809,7 @@ async function performTeamCommand(env: Env, command: TeamCommand): Promise<TeamV
     case 'update-tracker':
       return rawUpdateTracker(env, command.teamId, command.address, command.build, command.revision, command.appUrl)
     case 'record-reward':
-      return rawRecordReward(env, command.teamId, command.owner, command.taskId, command.recipient, command.amountLuna, command.transactionHash, command.revision, command.appUrl)
+      return rawRecordReward(env, command.teamId, command)
     case 'delete-team':
       return rawDeleteTeam(env, command.teamId, command.owner, command.appUrl)
     case 'task':
@@ -915,7 +1001,16 @@ export async function recordReward(
   env: Env,
   teamId: string,
   owner: string,
-  input: { taskId: unknown; recipient: unknown; amountLuna: unknown; transactionHash: unknown; revision: unknown },
+  input: {
+    taskId: unknown
+    recipient: unknown
+    workerAddress: unknown
+    amountUsdc: unknown
+    escrowTaskId: unknown
+    contractId: unknown
+    transactionHash: unknown
+    revision: unknown
+  },
   appUrl: string,
 ): Promise<TeamView> {
   return coordinated(env, { action: 'record-reward', teamId, owner, ...input, appUrl })
@@ -927,7 +1022,7 @@ export async function updateTeamTask(
   address: string,
   taskId: string,
   operation: TaskOperation,
-  input: { assignee?: unknown; note?: unknown },
+  input: { assignee?: unknown; note?: unknown; escrow?: EscrowStatusInput },
   appUrl: string,
 ): Promise<TeamView> {
   return coordinated(env, { action: 'task', teamId, address, taskId, operation, ...input, appUrl })

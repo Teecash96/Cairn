@@ -35,6 +35,15 @@ export interface Env {
   NIMIQ_RPC_URL: string
   DEV_TRUST_PAYMENTS?: string
 
+  /** Stellar Soroban RPC URL for the task reward escrow. */
+  STELLAR_RPC_URL?: string
+  /** Deployed task escrow contract ID (C...). */
+  STELLAR_ESCROW_CONTRACT?: string
+  /** Secret key of the escrow operator account. Encrypted secret, never in the repo. */
+  STELLAR_ESCROW_SECRET?: string
+  /** Optional network passphrase. Defaults to Stellar testnet. */
+  STELLAR_NETWORK_PASSPHRASE?: string
+
   /** Numbers arrive as strings; the config parser validates them. */
   DAILY_BUDGET: string
   APP_URL: string
@@ -115,11 +124,31 @@ export interface Task {
   reward?: TaskReward
 }
 
+export type RewardStatus = 'funded' | 'proof_submitted' | 'released' | 'refunded'
+
 export interface TaskReward {
+  /** Nimiq address of the teammate who did the work. */
   recipient: string
-  amountLuna: number
+  /** Stellar address that receives the USDC on approval. */
+  workerAddress?: string
+  /** USDC reward amount as a decimal string, for example "25". */
+  amountUsdc?: string
+  /** Task ID in the escrow contract. */
+  escrowTaskId?: string
+  /** Escrow contract ID on Stellar. */
+  contractId?: string
+  /** Escrow lifecycle state. Absent on legacy direct NIM rewards. */
+  status?: RewardStatus
+  /** Transaction that funded the escrow task (or the legacy NIM payment). */
   transactionHash: string
+  /** SHA-256 of the completion note, recorded on-chain. */
+  proofHash?: string
+  proofTransactionHash?: string
+  releaseTransactionHash?: string
   createdAt: number
+  updatedAt?: number
+  /** Legacy direct NIM reward amount. */
+  amountLuna?: number
 }
 
 export interface Milestone {
@@ -252,6 +281,7 @@ export type ApiErrorCode =
   | 'auth_required'
   | 'forbidden'
   | 'conflict'
+  | 'escrow_failed'
   | 'server'
 
 // -- stored records ---------------------------------------------------------

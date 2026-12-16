@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import worker from '../../worker/index.ts'
 import { addMember, createTeam, deleteTeam, getTeam, listTeams, recordReward, removeMember, TeamCoordinator, TeamError, updateMember, updateTeamTask, updateTracker } from '../../worker/team.ts'
+import { Keypair } from '@stellar/stellar-sdk'
 import { addressFromPublicKey } from '../../worker/http.ts'
 import type { Env, TeamRecord } from '../../worker/types.ts'
 
@@ -324,7 +325,10 @@ test('membership changes use the same transaction and reject one competing add',
   assert.equal(stored?.members.length, 1)
 })
 
-test('records a verified reward once and preserves it across tracker edits', async () => {
+const STELLAR_WORKER = Keypair.random().publicKey()
+const STELLAR_CONTRACT = 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA'
+
+test('records a funded USDC escrow reward and tracks proof and release status', async () => {
   const kv = new MemoryKV()
   const testEnv = env(kv)
   const owner = address(20)
@@ -335,32 +339,62 @@ test('records a verified reward once and preserves it across tracker edits', asy
   const joined = await addMember(testEnv, created.teamId, owner, member, 'editor', 'https://cairn.example')
   const taskId = joined.build.milestones[0]!.tasks[0]!.id
   const assigned = await updateTeamTask(testEnv, created.teamId, owner, taskId, 'assign', { assignee: member }, 'https://cairn.example')
-  const submitted = await updateTeamTask(testEnv, created.teamId, member, taskId, 'submit', { note: 'Proof: https://example.com/work' }, 'https://cairn.example')
-  assert.equal(submitted.build.milestones[0]!.tasks[0]!.approvalStatus, 'pending')
-  await assert.rejects(
-    () => updateTeamTask(testEnv, created.teamId, address(99), taskId, 'submit', { note: 'Not my work' }, 'https://cairn.example'),
-    (error: unknown) => error instanceof TeamError && error.code === 'forbidden',
-  )
-  const completed = await updateTeamTask(testEnv, created.teamId, owner, taskId, 'approve', {}, 'https://cairn.example')
-  assert.equal(completed.build.milestones[0]!.tasks[0]!.status, 'done')
-  assert.equal(completed.build.milestones[0]!.tasks[0]!.approvalStatus, 'approved')
-  assert.deepEqual(completed.activity.slice(-3).map((entry) => entry.action), ['assigned', 'submitted', 'approved'])
-  const rewarded = await recordReward(testEnv, created.teamId, owner, {
-    taskId, recipient: member, amountLuna: 100_000, transactionHash: 'ab'.repeat(32), revision: completed.revision,
-  }, 'https://cairn.example')
 
-  assert.equal(rewarded.build.milestones[0]!.tasks[0]!.reward?.amountLuna, 100_000)
+  // Fund the reward while the task is still open.
+  const funded = await recordReward(testEnv, created.teamId, owner, {
+    taskId, recipient: member, workerAddress: STELLAR_WORKER, amountUsdc: '25',
+    escrowTaskId: '0', contractId: STELLAR_CONTRACT, transactionHash: 'ab'.repeat(32), revision: assigned.revision,
+  }, 'https://cairn.example')
+  const reward = funded.build.milestones[0]!.tasks[0]!.reward
+  assert.equal(reward?.status, 'funded')
+  assert.equal(reward?.amountUsdc, '25')
+  assert.equal(reward?.workerAddress, STELLAR_WORKER)
+  assert.equal(reward?.escrowTaskId, '0')
+  assert.equal(reward?.transactionHash, 'ab'.repeat(32))
   await assert.rejects(
     () => recordReward(testEnv, created.teamId, owner, {
-      taskId, recipient: member, amountLuna: 100_000, transactionHash: 'cd'.repeat(32), revision: rewarded.revision,
+      taskId, recipient: member, workerAddress: STELLAR_WORKER, amountUsdc: '25',
+      escrowTaskId: '0', contractId: STELLAR_CONTRACT, transactionHash: 'cd'.repeat(32), revision: funded.revision,
     }, 'https://cairn.example'),
     (error: unknown) => error instanceof TeamError && error.code === 'conflict',
   )
 
+  // The editor submits work: the proof hash is recorded with the reward.
+  const submitted = await updateTeamTask(testEnv, created.teamId, member, taskId, 'submit', {
+    note: 'Proof: https://example.com/work',
+    escrow: { status: 'proof_submitted', proofHash: 'cd'.repeat(32), transactionHash: 'ef'.repeat(32) },
+  }, 'https://cairn.example')
+  assert.equal(submitted.build.milestones[0]!.tasks[0]!.approvalStatus, 'pending')
+  assert.equal(submitted.build.milestones[0]!.tasks[0]!.reward?.status, 'proof_submitted')
+  assert.equal(submitted.build.milestones[0]!.tasks[0]!.reward?.proofHash, 'cd'.repeat(32))
+  assert.equal(submitted.build.milestones[0]!.tasks[0]!.reward?.proofTransactionHash, 'ef'.repeat(32))
+  await assert.rejects(
+    () => updateTeamTask(testEnv, created.teamId, address(99), taskId, 'submit', { note: 'Not my work' }, 'https://cairn.example'),
+    (error: unknown) => error instanceof TeamError && error.code === 'forbidden',
+  )
+
+  // Only the owner can mark the released state, and only after a proof.
+  await assert.rejects(
+    () => updateTeamTask(testEnv, created.teamId, member, taskId, 'approve', {
+      escrow: { status: 'released', transactionHash: '12'.repeat(32) },
+    }, 'https://cairn.example'),
+    (error: unknown) => error instanceof TeamError && error.code === 'forbidden',
+  )
+  const completed = await updateTeamTask(testEnv, created.teamId, owner, taskId, 'approve', {
+    escrow: { status: 'released', transactionHash: '12'.repeat(32) },
+  }, 'https://cairn.example')
+  assert.equal(completed.build.milestones[0]!.tasks[0]!.status, 'done')
+  assert.equal(completed.build.milestones[0]!.tasks[0]!.approvalStatus, 'approved')
+  assert.equal(completed.build.milestones[0]!.tasks[0]!.reward?.status, 'released')
+  assert.equal(completed.build.milestones[0]!.tasks[0]!.reward?.releaseTransactionHash, '12'.repeat(32))
+  assert.deepEqual(completed.activity.slice(-3).map((entry) => entry.action), ['submitted', 'approved', 'rewarded'])
+
+  // A tracker edit must not drop the escrow reward.
   const edited = build()
   edited.milestones[0]!.tasks[0]!.status = 'done'
-  const afterEdit = await updateTracker(testEnv, created.teamId, member, edited, rewarded.revision, 'https://cairn.example')
+  const afterEdit = await updateTracker(testEnv, created.teamId, member, edited, completed.revision, 'https://cairn.example')
   assert.equal(afterEdit.build.milestones[0]!.tasks[0]!.reward?.transactionHash, 'ab'.repeat(32))
+  assert.equal(afterEdit.build.milestones[0]!.tasks[0]!.reward?.status, 'released')
   assert.equal(afterEdit.build.milestones[0]!.tasks[0]!.status, 'done')
 
   await assert.rejects(
@@ -370,6 +404,37 @@ test('records a verified reward once and preserves it across tracker edits', asy
     }, afterEdit.revision, 'https://cairn.example'),
     (error: unknown) => error instanceof TeamError && error.code === 'conflict',
   )
+})
+
+test('funding a reward fails cleanly when the Stellar escrow is not configured', async () => {
+  const kv = new MemoryKV()
+  const testEnv = env(kv)
+  const owner = address(20)
+  const member = address(21)
+  const created = await createTeam(testEnv, owner, {
+    planId: 'reward-route-plan', name: 'Reward route team', build: build(),
+  }, 'https://cairn.example')
+  const joined = await addMember(testEnv, created.teamId, owner, member, 'editor', 'https://cairn.example')
+  const taskId = joined.build.milestones[0]!.tasks[0]!.id
+  const assigned = await updateTeamTask(testEnv, created.teamId, owner, taskId, 'assign', { assignee: member }, 'https://cairn.example')
+
+  const sessionToken = 'sessiontoken'.repeat(4)
+  await kv.put(`auth:session:${sessionToken}`, JSON.stringify({
+    address: owner,
+    createdAt: Date.now(),
+    expiresAt: Date.now() + 60_000,
+  }))
+  const response = await worker.fetch(new Request(`https://cairn.example/api/team/${created.teamId}/rewards`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${sessionToken}` },
+    body: JSON.stringify({
+      taskId, recipient: member, workerAddress: STELLAR_WORKER, amountUsdc: '25', revision: assigned.revision,
+    }),
+  }), testEnv)
+  assert.equal(response.status, 503)
+  assert.equal((await response.json() as { error: string }).error, 'escrow_failed')
+  const team = await getTeam(testEnv, created.teamId, owner, 'https://cairn.example')
+  assert.equal(team.build.milestones[0]!.tasks[0]!.reward, undefined)
 })
 
 test('assigns work only to Editors who can submit it', async () => {

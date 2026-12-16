@@ -1,0 +1,24 @@
+[package]
+name = "task-escrow"
+version = "0.1.0"
+edition = "2021"
+description = "Soroban escrow that holds a task reward in USDC and releases it when the task owner approves the proof."
+license = "MIT"
+
+[lib]
+crate-type = ["lib", "cdylib"]
+name = "task_escrow"
+
+[dependencies]
+soroban-sdk = "26.1.0"
+
+[dev-dependencies]
+soroban-sdk = { version = "26.1.0", features = ["testutils"] }
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+lto = true
+panic = "abort"
+codegen-units = 1
+strip = true
