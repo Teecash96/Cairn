@@ -945,6 +945,62 @@ export function hydratePublicBuild(value: unknown): BuildPlan {
   return normalizeBuild(value)
 }
 
+/**
+ * Align an owner's private plan with the server team projection.
+ *
+ * The team server rebuilds Track task ids under the team prefix
+ * (`<teamId>-m1-t1`). The local plan starts with generated ids, so copy each
+ * server id and its shared accountability fields onto the local task at the
+ * same milestone and task position. Private fields stay local.
+ */
+export function applyTeamBuild(plan: Plan, build: Pick<PublicBuildPlan, 'milestones'>): void {
+  const idMap = new Map<string, string>()
+  plan.build.milestones.forEach((milestone, milestoneIndex) => {
+    const serverMilestone = build.milestones[milestoneIndex]
+    if (!serverMilestone) return
+    milestone.tasks.forEach((task, taskIndex) => {
+      const server = serverMilestone.tasks[taskIndex]
+      if (!server) return
+      if (task.id !== server.id) {
+        idMap.set(task.id, server.id)
+        task.id = server.id
+      }
+      task.status = server.status
+      if (server.assignee) task.assignee = server.assignee
+      else delete task.assignee
+      if (server.approvalStatus) task.approvalStatus = server.approvalStatus
+      else delete task.approvalStatus
+      if (server.completionNote) task.completionNote = server.completionNote
+      else delete task.completionNote
+      if (server.reviewNote) task.reviewNote = server.reviewNote
+      else delete task.reviewNote
+      if (server.reward) task.reward = { ...server.reward }
+      else delete task.reward
+    })
+  })
+  if (!idMap.size) return
+
+  for (const task of plan.build.milestones.flatMap((milestone) => milestone.tasks)) {
+    if (Array.isArray(task.dependsOn)) task.dependsOn = task.dependsOn.map((id) => idMap.get(id) ?? id)
+  }
+
+  const execution = plan.execution
+  if (execution) {
+    if (execution.focusTaskId && idMap.has(execution.focusTaskId)) {
+      execution.focusTaskId = idMap.get(execution.focusTaskId)
+    }
+    for (const entry of execution.journal) {
+      if (entry.taskId && idMap.has(entry.taskId)) entry.taskId = idMap.get(entry.taskId)
+    }
+    const states: Record<string, TaskStatus> = {}
+    for (const [id, state] of Object.entries(execution.taskStates ?? {})) {
+      states[idMap.get(id) ?? id] = state
+    }
+    execution.taskStates = states
+  }
+  plan.updatedAt = Date.now()
+}
+
 function cleanExecutionText(value: unknown, max = 600): string {
   return typeof value === 'string' ? value.trim().slice(0, max) : ''
 }

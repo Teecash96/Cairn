@@ -463,6 +463,7 @@ export function updateTeamTask(teamId: string, taskId: string, body: {
   return request<TeamResult>(`/team/${encodeURIComponent(teamId)}/tasks/${encodeURIComponent(taskId)}`, {
     method: 'PATCH',
     body: JSON.stringify(body),
+    timeoutMs: TIMEOUT_MS.team,
     auth: true,
   })
 }

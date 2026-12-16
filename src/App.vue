@@ -42,6 +42,7 @@ import {
 import type { RefineAction, TeamInboxTeam, TeamResult, TeamRole } from './lib/api'
 import { copyText, shareLink } from './lib/clipboard'
 import {
+  applyTeamBuild,
   createPlan,
   deletePlan,
   emptyExecutionState,
@@ -535,6 +536,10 @@ async function openTeamPanel(): Promise<void> {
       return
     }
     teamResult.value = await getTeam(plan.teamId)
+    if (current.value?.teamId === plan.teamId) {
+      applyTeamBuild(current.value, teamResult.value.build)
+      flush()
+    }
   } catch (error) {
     teamError.value = messageOf(error)
     notify(teamError.value, 'error')
@@ -564,6 +569,7 @@ async function createOwnerTeam(): Promise<void> {
     })
     plan.teamId = result.teamId
     teamResult.value = result
+    applyTeamBuild(plan, result.build)
     flush()
     notify('Team workspace created', 'success')
   } catch (error) {
@@ -680,7 +686,7 @@ async function sendTeamReward(value: { taskId: string; amountUsdc: string; worke
       teamPlan.value.updatedAt = Date.now()
     }
     if (current.value?.teamId === teamId) {
-      applyTeamAccountability(current.value, result.build)
+      applyTeamBuild(current.value, result.build)
       flush()
     }
     rewardStatus.value = 'USDC is in escrow. The worker submits proof, then your approval releases the reward.'
@@ -752,6 +758,10 @@ async function pushPendingTeamBuild(teamId: string): Promise<void> {
       teamPlan.value.build = hydratePublicBuild(result.build)
       teamPlan.value.updatedAt = Date.now()
     }
+    if (current.value?.teamId === teamId) {
+      applyTeamBuild(current.value, result.build)
+      flush()
+    }
   } catch (error) {
     pendingTeamBuild = build
     teamSaveState.value = 'error'
@@ -763,21 +773,6 @@ async function pushPendingTeamBuild(teamId: string): Promise<void> {
     teamSyncing.value = false
     if (pendingTeamBuild && teamSaveState.value !== 'error') void pushPendingTeamBuild(teamId)
   }
-}
-
-function applyTeamAccountability(plan: Plan, build: TeamResult['build']): void {
-  const serverTasks = new Map(build.milestones.flatMap((milestone) => milestone.tasks).map((task) => [task.id, task]))
-  for (const task of plan.build.milestones.flatMap((milestone) => milestone.tasks)) {
-    const server = serverTasks.get(task.id)
-    if (!server) continue
-    task.status = server.status
-    task.assignee = server.assignee
-    task.approvalStatus = server.approvalStatus
-    task.completionNote = server.completionNote
-    task.reviewNote = server.reviewNote
-    task.reward = server.reward
-  }
-  plan.updatedAt = Date.now()
 }
 
 function retryTeamSave(): void {
@@ -816,7 +811,7 @@ async function teamTaskAction(
       teamPlan.value.updatedAt = Date.now()
     }
     if (current.value?.teamId === teamId) {
-      applyTeamAccountability(current.value, result.build)
+      applyTeamBuild(current.value, result.build)
       flush()
     }
     teamSaveState.value = 'saved'
