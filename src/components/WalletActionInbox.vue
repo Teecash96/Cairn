@@ -160,7 +160,7 @@ function activityLabel(action: string): string {
         <button v-for="item in inbox.rewardsReceived.slice(0, 6)" :key="item.id" type="button" class="inbox-item" @click="open(item.target)">
           <span class="inbox-item__mark inbox-item__mark--reward" aria-hidden="true">N</span>
           <span class="inbox-item__body">
-            <strong>{{ item.amountLuna ? `${formatNim(item.amountLuna)} NIM` : 'NIM reward' }} · {{ item.taskText }}</strong>
+            <strong>{{ item.amountLuna ? `${formatNim(item.amountLuna)} NIM` : item.amountUsdc ? `${item.amountUsdc} USDC` : 'Reward' }} · {{ item.taskText }}</strong>
             <span>{{ item.routeName }} · verified on the public network</span>
             <span v-if="item.rewardedAt" class="inbox-item__meta"><b>{{ relativeTime(item.rewardedAt) }}</b></span>
           </span>

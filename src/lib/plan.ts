@@ -85,15 +85,31 @@ export interface Task {
   approvalStatus?: TaskApprovalStatus
   completionNote?: string
   reviewNote?: string
-  /** Public proof of an owner-sent NIM reward for this completed task. */
+  /** On-chain USDC escrow reward (or legacy direct NIM reward) for this task. */
   reward?: TaskReward
 }
 
+export type RewardStatus = 'funded' | 'proof_submitted' | 'released' | 'refunded'
+
 export interface TaskReward {
+  /** Nimiq address of the teammate who did the work. */
   recipient: string
-  amountLuna: number
+  /** Stellar address that receives the USDC on approval. */
+  workerAddress?: string
+  /** USDC reward amount as a decimal string, for example "25". */
+  amountUsdc?: string
+  /** Task ID in the escrow contract. */
+  escrowTaskId?: string
+  contractId?: string
+  status?: RewardStatus
   transactionHash: string
+  proofHash?: string
+  proofTransactionHash?: string
+  releaseTransactionHash?: string
   createdAt: number
+  updatedAt?: number
+  /** Legacy direct NIM reward amount. */
+  amountLuna?: number
 }
 
 export type TaskStatus = 'todo' | 'in_progress' | 'done'
@@ -442,15 +458,51 @@ function normalizeTask(task: unknown): Task | null {
   }
 }
 
+const REWARD_STATUSES: RewardStatus[] = ['funded', 'proof_submitted', 'released', 'refunded']
+
 function normalizeReward(value: unknown): TaskReward | null {
   if (typeof value !== 'object' || value === null) return null
   const raw = value as Record<string, unknown>
   const recipient = typeof raw.recipient === 'string' ? raw.recipient.replace(/\s+/g, '').toUpperCase() : ''
   const transactionHash = typeof raw.transactionHash === 'string' ? raw.transactionHash.toLowerCase() : ''
   if (!/^NQ[0-9A-Z]{34}$/.test(recipient) || !/^[0-9a-f]{64}$/.test(transactionHash)) return null
-  if (typeof raw.amountLuna !== 'number' || !Number.isSafeInteger(raw.amountLuna) || raw.amountLuna < 1) return null
   if (typeof raw.createdAt !== 'number' || !Number.isFinite(raw.createdAt)) return null
-  return { recipient, amountLuna: raw.amountLuna, transactionHash, createdAt: raw.createdAt }
+
+  const workerAddress = typeof raw.workerAddress === 'string' ? raw.workerAddress : ''
+  const amountUsdc = typeof raw.amountUsdc === 'string' ? raw.amountUsdc : ''
+  const escrowTaskId = typeof raw.escrowTaskId === 'string' ? raw.escrowTaskId : ''
+  const contractId = typeof raw.contractId === 'string' ? raw.contractId : ''
+  const status = typeof raw.status === 'string' && REWARD_STATUSES.includes(raw.status as RewardStatus)
+    ? raw.status as RewardStatus
+    : null
+  if (
+    /^[GC][A-Z2-7]{55}$/.test(workerAddress) && /^\d+(?:\.\d{1,7})?$/.test(amountUsdc)
+    && /^\d{1,20}$/.test(escrowTaskId) && /^C[A-Z2-7]{55}$/.test(contractId) && status
+  ) {
+    const proofHash = typeof raw.proofHash === 'string' && /^[0-9a-f]{64}$/.test(raw.proofHash) ? raw.proofHash : undefined
+    const proofTransactionHash = typeof raw.proofTransactionHash === 'string' && /^[0-9a-f]{64}$/.test(raw.proofTransactionHash) ? raw.proofTransactionHash : undefined
+    const releaseTransactionHash = typeof raw.releaseTransactionHash === 'string' && /^[0-9a-f]{64}$/.test(raw.releaseTransactionHash) ? raw.releaseTransactionHash : undefined
+    const updatedAt = typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : undefined
+    return {
+      recipient,
+      workerAddress,
+      amountUsdc,
+      escrowTaskId,
+      contractId,
+      status,
+      transactionHash,
+      ...(proofHash ? { proofHash } : {}),
+      ...(proofTransactionHash ? { proofTransactionHash } : {}),
+      ...(releaseTransactionHash ? { releaseTransactionHash } : {}),
+      createdAt: raw.createdAt,
+      ...(updatedAt ? { updatedAt } : {}),
+    }
+  }
+
+  if (typeof raw.amountLuna === 'number' && Number.isSafeInteger(raw.amountLuna) && raw.amountLuna >= 1 && workerAddress === '') {
+    return { recipient, amountLuna: raw.amountLuna, transactionHash, createdAt: raw.createdAt }
+  }
+  return null
 }
 
 function sanitizeBuildDependencies(milestones: Milestone[]): void {

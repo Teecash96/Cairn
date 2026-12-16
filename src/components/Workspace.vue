@@ -131,8 +131,13 @@ function relayNotify(message: string, tone?: 'info' | 'success' | 'error'): void
 }
 
 const completedTasks = computed(() => plan.build.milestones.flatMap((milestone) => milestone.tasks)
-  .filter((task) => task.status === 'done')
-  .map((task) => ({ id: task.id, text: task.text, rewarded: Boolean(task.reward), assignee: task.assignee, approved: task.approvalStatus === 'approved' })))
+  .map((task) => ({
+    id: task.id,
+    text: task.text,
+    rewarded: Boolean(task.reward),
+    assignee: task.assignee,
+    fundable: Boolean(task.assignee) && !task.reward && task.status !== 'done' && task.approvalStatus !== 'approved',
+  })))
 
 watch(
   () => plan.id,

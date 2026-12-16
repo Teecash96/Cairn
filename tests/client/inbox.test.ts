@@ -46,7 +46,8 @@ test('combines local next moves with wallet assignments, reviews, rewards, block
   ownerPlan.build.milestones[1]!.blocked = true
   const ownerTasks = ownerPlan.build.milestones[0]!.tasks
   Object.assign(ownerTasks[0]!, { assignee: teammate, status: 'done', approvalStatus: 'pending' })
-  Object.assign(ownerTasks[1]!, { assignee: teammate, status: 'done', approvalStatus: 'approved' })
+  // Open assigned work can be funded with a reward before approval.
+  Object.assign(ownerTasks[1]!, { assignee: teammate, status: 'in_progress' })
 
   const teams = [
     teamFrom(editorPlan, 'team-editor', 'editor', [{

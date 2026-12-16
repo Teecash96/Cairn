@@ -21,6 +21,29 @@ import {
 import { formatNim, shortAddress } from '../lib/units'
 import type { TeamAccess, TeamMember } from '../lib/api'
 
+const REWARD_STATUS_LABEL: Record<NonNullable<Task['reward']>['status'] & string, string> = {
+  funded: 'In escrow',
+  proof_submitted: 'Proof submitted',
+  released: 'Released',
+  refunded: 'Refunded',
+}
+
+function rewardLabel(reward: NonNullable<Task['reward']>): string {
+  if (reward.workerAddress && reward.amountUsdc && reward.status) {
+    return `${reward.amountUsdc} USDC · ${REWARD_STATUS_LABEL[reward.status]}`
+  }
+  if (reward.amountLuna) return `${formatNim(reward.amountLuna)} NIM`
+  return 'Reward'
+}
+
+function rewardLink(reward: NonNullable<Task['reward']>): string {
+  if (reward.workerAddress) {
+    const hash = reward.releaseTransactionHash ?? reward.proofTransactionHash ?? reward.transactionHash
+    return `https://stellar.expert/explorer/testnet/tx/${hash}`
+  }
+  return `https://nimiq.watch/#${reward.transactionHash}`
+}
+
 const build = defineModel<BuildPlan>({ required: true })
 const { readOnly = false, editing = false, teamMode = false, teamAddress = '', teamRole, teamMembers = [], teamBusy = false } = defineProps<{
   readOnly?: boolean
@@ -351,7 +374,7 @@ function returnTask(task: Task): void {
               <span v-if="teamMode && task.approvalStatus === 'approved'" class="badge badge--approved">Approved</span>
               <span v-if="teamMode && task.approvalStatus === 'changes_requested'" class="badge badge--blocked">Changes requested</span>
               <span v-if="task.dueDate" class="due" :class="{ 'due--late': isOverdue(task) }">{{ isOverdue(task) ? 'Overdue' : 'Due' }} {{ displayDate(task.dueDate) }}</span>
-              <a v-if="task.reward" class="badge badge--reward" :href="`https://nimiq.watch/#${task.reward.transactionHash}`" target="_blank" rel="noopener noreferrer" @click.stop>Rewarded {{ formatNim(task.reward.amountLuna) }} NIM ↗</a>
+              <a v-if="task.reward" class="badge badge--reward" :href="rewardLink(task.reward)" target="_blank" rel="noopener noreferrer" @click.stop>{{ rewardLabel(task.reward) }} ↗</a>
             </div>
             <div v-if="teamMode && task.completionNote" class="task-proof"><strong>Completion:</strong> {{ task.completionNote }}</div>
             <div v-if="teamMode && task.reviewNote" class="task-proof task-proof--return"><strong>Owner:</strong> {{ task.reviewNote }}</div>
@@ -367,13 +390,13 @@ function returnTask(task: Task): void {
                 <button type="button" class="btn btn--secondary btn--sm" :disabled="teamBusy" @click="returnTask(task)">Return</button>
               </template>
               <button
-                v-if="teamRole === 'owner' && task.status === 'done' && task.approvalStatus === 'approved' && task.assignee && !task.reward"
+                v-if="teamRole === 'owner' && task.assignee && !task.reward && task.status !== 'done' && task.approvalStatus !== 'approved'"
                 type="button"
                 class="btn btn--primary btn--sm"
                 :disabled="teamBusy"
                 @click="emit('team-reward', task.assignee)"
               >
-                Send NIM reward
+                Fund USDC reward
               </button>
             </div>
             <div class="task-actions">
@@ -414,7 +437,7 @@ function returnTask(task: Task): void {
                 <span>{{ task.text }}</span>
                 <span v-for="label in task.labels" :key="label" class="badge badge--label">{{ label }}</span>
                 <span v-if="task.dueDate" class="due">{{ isOverdue(task) ? 'Overdue' : 'Due' }} {{ displayDate(task.dueDate) }}</span>
-                <span v-if="task.reward" class="badge badge--reward">{{ formatNim(task.reward.amountLuna) }} NIM reward</span>
+                <span v-if="task.reward" class="badge badge--reward">{{ rewardLabel(task.reward) }}</span>
               </li>
             </ul>
           </div>
@@ -436,7 +459,7 @@ function returnTask(task: Task): void {
                 <span>{{ task.text }}</span>
                 <span v-for="label in task.labels" :key="label" class="badge badge--label">{{ label }}</span>
                 <span v-if="task.dueDate" class="due">Due {{ displayDate(task.dueDate) }}</span>
-                <span v-if="task.reward" class="badge badge--reward">{{ formatNim(task.reward.amountLuna) }} NIM reward</span>
+                <span v-if="task.reward" class="badge badge--reward">{{ rewardLabel(task.reward) }}</span>
               </li>
             </ul>
           </div>

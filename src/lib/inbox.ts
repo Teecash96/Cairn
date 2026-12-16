@@ -21,6 +21,7 @@ export interface InboxTaskItem {
 
 export interface InboxRewardItem extends InboxTaskItem {
   amountLuna?: number
+  amountUsdc?: string
   transactionHash?: string
   rewardedAt?: number
 }
@@ -163,17 +164,18 @@ export function buildWalletInbox(
           inbox.approvals.push({ ...common, label: 'Review completion proof' })
         }
 
-        if (team.role === 'owner' && task.status === 'done' && task.approvalStatus === 'approved' && task.assignee && !task.reward) {
-          inbox.rewardsToSend.push({ ...common, label: 'Approved · reward ready' })
+        if (team.role === 'owner' && task.assignee && !task.reward && task.status !== 'done' && task.approvalStatus !== 'approved') {
+          inbox.rewardsToSend.push({ ...common, label: 'Assigned · fund a reward' })
         }
 
         if (task.reward && walletKey(task.reward.recipient) === address) {
           inbox.rewardsReceived.push({
             ...common,
-            label: 'Verified NIM reward',
+            label: task.reward.workerAddress ? 'USDC escrow reward' : 'Verified NIM reward',
             amountLuna: task.reward.amountLuna,
-            transactionHash: task.reward.transactionHash,
-            rewardedAt: task.reward.createdAt,
+            amountUsdc: task.reward.amountUsdc,
+            transactionHash: task.reward.releaseTransactionHash ?? task.reward.transactionHash,
+            rewardedAt: task.reward.updatedAt ?? task.reward.createdAt,
           })
         }
       }
