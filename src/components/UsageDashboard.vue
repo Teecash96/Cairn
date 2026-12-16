@@ -99,17 +99,17 @@ onMounted(load)
           <article><strong>{{ summary.teamParticipants }}</strong><span>Team participants</span></article>
           <article><strong>{{ summary.teamActions }}</strong><span>Team actions</span></article>
           <article><strong>{{ summary.sharesCreated }}</strong><span>Shares created</span></article>
-          <article><strong>{{ summary.rewardsConfirmed }}</strong><span>Rewards confirmed</span></article>
+          <article><strong>{{ summary.rewardsConfirmed }}</strong><span>Rewards confirmed (legacy NIM)</span></article>
         </div>
       </section>
 
       <section class="reward-card" aria-labelledby="reward-heading">
         <div>
-          <p class="eyebrow">NIMIQ VALUE</p>
-          <h2 id="reward-heading">Direct rewards for approved work</h2>
-          <p>Cairn verifies each public transaction. Funds move wallet to wallet; Cairn never holds them.</p>
+          <p class="eyebrow">LEGACY NIM REWARDS · ORIGINAL BUILD</p>
+          <h2 id="reward-heading">Direct NIM rewards for approved work</h2>
+          <p>These counts come from the original Nimiq build, where the owner sent NIM wallet to wallet and Cairn verified the public transaction. New rewards use the Stellar USDC escrow contract instead; this dashboard does not count them yet.</p>
         </div>
-        <div class="reward-total"><strong>{{ nimRewarded }}</strong><span>NIM rewarded</span></div>
+        <div class="reward-total"><strong>{{ nimRewarded }}</strong><span>NIM rewarded (legacy)</span></div>
       </section>
 
       <section v-if="summary.sources.length" class="evidence-section" aria-labelledby="sources-heading">

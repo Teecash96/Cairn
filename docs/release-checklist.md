@@ -18,8 +18,8 @@
 - [ ] Generate a plan and confirm Today, Plan, Flow, Build, and Track render
 - [ ] Open the sample and confirm Today, Plan, Flow, Build, and Track fit without horizontal overflow
 - [ ] Confirm generation and refinement work without payment
-- [ ] Complete one task and test a small direct reward with two test wallets
-- [ ] Confirm reward checking resumes without requesting a second payment
+- [ ] With two test wallets and a funded Stellar testnet operator, fund a small USDC reward on an assigned task, submit proof, approve, and confirm the USDC reaches the teammate's Stellar address
+- [ ] Confirm the task board shows the escrow reward status and the approve action is blocked until proof is submitted
 - [ ] Invite a second wallet and test Viewer and Editor access to Track
 - [ ] Confirm the teammate cannot read the PRD, Flow, Build summary, or private notes
 

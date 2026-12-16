@@ -161,8 +161,8 @@ function submit(): void {
       <p class="hero-copy">
         Stop losing good ideas inside AI chats and static planning documents.
         Cairn creates an editable product plan, daily priorities, and a shared
-        task board where Nimiq wallet teammates can submit proof, receive
-        approval, and earn NIM rewards.
+        task board where teammates can submit proof, receive approval, and earn
+        USDC rewards from a Stellar escrow contract.
       </p>
 
       <button type="button" class="btn btn--secondary" :disabled="busy" @click="emit('example')">Explore a sample project · no wallet needed</button>
@@ -188,7 +188,7 @@ function submit(): void {
         <div class="wallet-card__copy">
           <p class="eyebrow">Wallet identity</p>
           <h2 id="wallet-title">{{ teamInvite ? 'Open your team workspace' : 'Connect before you generate' }}</h2>
-          <p>No sign-ups. Your Nimiq wallet is your identity, team access key, and reward address.</p>
+          <p>No sign-ups. Your Nimiq wallet is your identity and team access key. Task rewards pay USDC to a Stellar address you enter.</p>
           <p v-if="teamInvite" class="wallet-card__invite">
             Use the wallet the project owner added. You do not need to create a plan.
           </p>

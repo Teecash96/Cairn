@@ -11,14 +11,16 @@ support checkout.
 1. Existing ledger balances and receipt protections remain available for
    backwards compatibility.
 2. They are never required to generate or refine a plan.
-3. New user-facing payments are direct rewards from an owner to a named
-   teammate for completed work.
+3. New user-facing rewards use the Stellar USDC escrow contract. Direct NIM
+   rewards are legacy from the original build and are no longer created.
 4. Local payment trust is allowed only on a local host and must never be
    enabled in production.
 
 ## Nimiq integration
 
-Nimiq Pay is used for wallet authentication and direct teammate rewards. The
+Nimiq Pay is used for wallet authentication. Direct teammate rewards in NIM were
+part of the original build and are legacy now. New task rewards use the Soroban
+escrow contract on Stellar testnet (see `contracts/task-escrow/README.md`). The
 Nimiq Mini App template gives builders a concrete NIM checkout, confirmation,
 and recovery journey to adapt in their own projects. USDT is not part of this
 release.
@@ -26,5 +28,7 @@ release.
 ## Release checks
 
 Test free generation and refinement with an authenticated wallet. Separately,
-use two test wallets to verify one small teammate reward and its recorded proof.
-Do not initiate a real transfer during automated QA.
+use two test wallets and a funded Stellar testnet operator to verify one small
+USDC escrow reward: fund, submit proof, approve, and confirm the USDC reaches
+the teammate's Stellar address. Do not initiate a real transfer during
+automated QA.

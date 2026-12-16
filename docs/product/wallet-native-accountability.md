@@ -5,7 +5,8 @@
 Cairn teams need no account registration. There are no email addresses,
 usernames, passwords, profiles, or signup forms. A teammate needs only a Nimiq
 wallet address. That address is the person's identity, team permission, task
-assignee, completion signer, and reward destination.
+assignee, and completion signer. Task rewards pay USDC to a Stellar address the
+owner records for that teammate.
 
 The protected team link is only a locator. It grants no access by itself. On
 every protected request, Cairn verifies a short-lived signature from the wallet
@@ -25,9 +26,14 @@ address that the owner added to the team.
 - The owner assigns each task to one Editor wallet.
 - An assignee submits completion proof; the owner approves it or returns it.
 - A signed activity feed records protected changes and server timestamps.
-- The owner can send NIM only to the approved task assignee.
-- Cairn verifies the public transaction and attaches its proof to the task.
-- Cairn never holds teammate reward funds.
+- The owner can fund a USDC reward on an open task assigned to an Editor.
+- The Worker holds the USDC in a Soroban escrow contract on Stellar testnet
+  through one Stellar service account.
+- When the assignee submits proof, the Worker records the SHA-256 proof hash
+  on-chain. When the owner approves, the contract releases the USDC to the
+  teammate's recorded Stellar address. The operator cannot send escrow funds to
+  any other address.
+- Legacy direct NIM rewards from the original build remain visible as history.
 
 ## Accountability workflow
 
@@ -39,8 +45,9 @@ routes on the current device. No email, profile, or Cairn account is created.
 
 The inbox is role-aware. Editors see unfinished tasks assigned to their wallet
 and any work returned for changes. Owners see proof waiting for approval and
-approved tasks that are ready for a direct NIM reward. Everyone can see relevant
-blockers, rewards received by their wallet, and recent signed activity. Opening
+approved tasks whose USDC escrow reward is ready to release. Everyone can see
+relevant blockers, rewards for their wallet (USDC escrow or legacy NIM), and
+recent signed activity. Opening
 an item takes the user to its route; permission is checked again by the Worker.
 
 ### 1. Wallet assignment
@@ -57,7 +64,9 @@ task, and server timestamp. The history uses simple statements such as:
 - `NQ… started “Publish the landing page”.`
 - `NQ… submitted “Publish the landing page” for approval.`
 - `Owner approved the completion.`
-- `Owner sent 2 NIM to NQ… for the completed task.`
+- `Owner funded 25 USDC for “Publish the landing page”.`
+- `Owner released 25 USDC to the teammate's Stellar address.`
+- Legacy example: `Owner sent 2 NIM to NQ… for the completed task.`
 
 The log must not expose private wallet data beyond addresses already visible to
 team members. It must never include a private key, seed phrase, email address,
@@ -71,17 +80,22 @@ the task to **Done** and enables its reward action.
 
 ### 4. Reward integrity
 
-The reward recipient comes from the approved task assignment, not from a manual
-recipient picker. The server verifies that:
+The reward recipient comes from the task assignment and the Stellar address the
+owner records for that teammate, not from an open recipient field. The server
+verifies that:
 
-- the task is assigned to a current member;
-- that wallet submitted the completion;
-- the owner approved it;
-- the task has no prior reward; and
-- the NIM transaction sender, recipient, amount, and confirmation are valid.
+- the task is assigned to a current member and not yet done or approved;
+- the task has no prior reward;
+- the Worker's Stellar call succeeded, so the escrow task exists and the USDC is
+  held by the contract;
+- the assigned wallet submitted the completion proof before approval;
+- the owner approved the work; and
+- the contract released the reward once, only to the recorded teammate Stellar
+  address.
 
-The completed task then shows the assignee, approval, amount, and transaction
-proof together.
+The completed task then shows the assignee, approval, USDC amount, escrow
+status, and transaction hashes together. Legacy NIM rewards keep their original
+proof display.
 
 ## Privacy boundary
 
@@ -96,9 +110,10 @@ available only to authenticated members.
 - A verified wallet can see its cross-route work without first creating a plan.
 - The owner can assign each task to one current member.
 - An authenticated member cannot submit another wallet's assigned task.
-- Completion requires owner approval before a reward can be sent.
+- Completion requires owner approval before a funded reward can be released.
+- The approve action is blocked while the reward is only funded.
 - Every team mutation shows which authenticated wallet made it.
-- A reward can go only to the approved assignee and can be recorded once.
+- Escrowed USDC can go only to the Stellar address recorded for the assigned teammate, and each reward is recorded once.
 - Removing a member cannot leave an unowned open task or erase reward proof.
 - Viewer, Editor, and Owner permissions remain enforced on the server.
 - No private plan fields cross the team boundary.
