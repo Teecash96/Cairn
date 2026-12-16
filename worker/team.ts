@@ -585,7 +585,10 @@ function applyRewardStatus(
       },
       revision: record.revision + 1,
       updatedAt: now,
-      activity: appendActivity(record, { address: actor, action, taskId: task.id, taskText: task.text, detail: `Escrow reward ${input.status}` }),
+      // A proof submission already records a 'submitted' activity in applyTaskAction.
+      activity: input.status === 'proof_submitted'
+        ? (record.activity ?? [])
+        : appendActivity(record, { address: actor, action, taskId: task.id, taskText: task.text, detail: `Escrow reward ${input.status}` }),
     },
   }
 }

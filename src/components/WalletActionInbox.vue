@@ -52,6 +52,10 @@ function activityLabel(item: Pick<InboxActivityItem, 'action' | 'label'>): strin
     rewarded: 'sent a reward',
   } as Record<string, string>)[item.action] ?? item.action.replace('_', ' ')
 }
+
+function stellarTxUrl(hash: string): string {
+  return `https://stellar.expert/explorer/testnet/tx/${hash}`
+}
 </script>
 
 <template>
@@ -133,13 +137,13 @@ function activityLabel(item: Pick<InboxActivityItem, 'action' | 'label'>): strin
       </section>
 
       <section v-if="inbox.rewardsToSend.length" class="inbox-section" aria-labelledby="inbox-rewards-send">
-        <div class="inbox-section__head"><h3 id="inbox-rewards-send">Rewards ready to send</h3><span>{{ inbox.rewardsToSend.length }}</span></div>
+        <div class="inbox-section__head"><h3 id="inbox-rewards-send">Rewards to fund</h3><span>{{ inbox.rewardsToSend.length }}</span></div>
         <button v-for="item in inbox.rewardsToSend.slice(0, 6)" :key="item.id" type="button" class="inbox-item" @click="open(item.target)">
-          <span class="inbox-item__mark inbox-item__mark--reward" aria-hidden="true">N</span>
+          <span class="inbox-item__mark inbox-item__mark--reward" aria-hidden="true">$</span>
           <span class="inbox-item__body">
             <strong>{{ item.taskText }}</strong>
-            <span>{{ item.routeName }} · approved work</span>
-            <span v-if="item.assignee" class="inbox-item__meta"><b>Pay {{ shortAddress(item.assignee) }}</b></span>
+            <span>{{ item.routeName }} · open task, no reward yet</span>
+            <span v-if="item.assignee" class="inbox-item__meta"><b>Fund for {{ shortAddress(item.assignee) }}</b></span>
           </span>
         </button>
       </section>
@@ -158,14 +162,18 @@ function activityLabel(item: Pick<InboxActivityItem, 'action' | 'label'>): strin
 
       <section v-if="inbox.rewardsReceived.length" class="inbox-section" aria-labelledby="inbox-rewards-received">
         <div class="inbox-section__head"><h3 id="inbox-rewards-received">Rewards received</h3><span>{{ inbox.rewardsReceived.length }}</span></div>
-        <button v-for="item in inbox.rewardsReceived.slice(0, 6)" :key="item.id" type="button" class="inbox-item" @click="open(item.target)">
-          <span class="inbox-item__mark inbox-item__mark--reward" aria-hidden="true">N</span>
+        <div v-for="item in inbox.rewardsReceived.slice(0, 6)" :key="item.id" class="inbox-item inbox-item--reward">
+          <span class="inbox-item__mark inbox-item__mark--reward" aria-hidden="true">{{ item.escrow ? '$' : 'N' }}</span>
           <span class="inbox-item__body">
             <strong>{{ item.amountLuna ? `${formatNim(item.amountLuna)} NIM` : item.amountUsdc ? `${item.amountUsdc} USDC` : 'Reward' }} · {{ item.taskText }}</strong>
-            <span>{{ item.routeName }} · verified on the public network</span>
-            <span v-if="item.rewardedAt" class="inbox-item__meta"><b>{{ relativeTime(item.rewardedAt) }}</b></span>
+            <span>{{ item.routeName }} · {{ item.escrow ? 'released on Stellar' : 'verified on the public network' }}</span>
+            <span class="inbox-item__meta">
+              <b v-if="item.rewardedAt">{{ relativeTime(item.rewardedAt) }}</b>
+              <a v-if="item.escrow && item.transactionHash" :href="stellarTxUrl(item.transactionHash)" target="_blank" rel="noopener noreferrer">View tx on stellar.expert ↗</a>
+              <button type="button" class="inbox-item__open" @click="open(item.target)">Open task</button>
+            </span>
           </span>
-        </button>
+        </div>
       </section>
 
       <section v-if="inbox.activity.length" class="inbox-section" aria-labelledby="inbox-activity">
@@ -219,8 +227,11 @@ function activityLabel(item: Pick<InboxActivityItem, 'action' | 'label'>): strin
 .inbox-item__body strong { font-size: var(--text-sm); line-height: var(--leading); }
 .inbox-item__body > span { color: var(--text-muted); font-size: var(--text-xs); line-height: var(--leading); }
 .inbox-item__meta { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: .1rem; }
-.inbox-item__meta b, .inbox-item__meta i { color: var(--accent); font-size: .7rem; font-style: normal; font-weight: 750; }
+.inbox-item__meta b, .inbox-item__meta i, .inbox-item__meta a, .inbox-item__open { color: var(--accent); font-size: .7rem; font-style: normal; font-weight: 750; }
 .inbox-item__meta i { color: var(--danger); }
+.inbox-item__meta a { text-decoration: underline; text-underline-offset: 2px; }
+.inbox-item__open { padding: 0; }
+.inbox-item--reward:hover { background: var(--surface-hover); }
 .inbox-item--activity { grid-template-columns: 12px minmax(0, 1fr); }
 .activity-dot { width: 8px; height: 8px; margin-top: .42rem; border-radius: 50%; background: var(--accent); }
 .inbox-more, .inbox-first-use { margin-top: var(--s2); font-size: var(--text-xs); line-height: var(--leading); }
