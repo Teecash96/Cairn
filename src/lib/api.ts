@@ -456,7 +456,7 @@ export function removeTeamMember(teamId: string, address: string): Promise<TeamR
 }
 
 export function updateTeamTask(teamId: string, taskId: string, body: {
-  operation: 'assign' | 'submit' | 'approve' | 'return'
+  operation: 'assign' | 'submit' | 'approve' | 'return' | 'refund'
   assignee?: string
   note?: string
 }): Promise<TeamResult> {

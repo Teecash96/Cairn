@@ -418,7 +418,7 @@ async function rawDeleteTeam(env: Env, teamId: string, ownerValue: string, appUr
 }
 
 
-type TaskOperation = 'assign' | 'submit' | 'approve' | 'return'
+type TaskOperation = 'assign' | 'submit' | 'approve' | 'return' | 'refund'
 
 function appendActivity(record: TeamRecord, entry: Omit<TeamActivity, 'id' | 'createdAt'>): TeamActivity[] {
   return [...(record.activity ?? []), { ...entry, id: token(8), createdAt: Date.now() }].slice(-100)
@@ -564,7 +564,7 @@ function applyRewardStatus(
   } else if (input.status === 'refunded') {
     if (access !== 'owner') throw new TeamError('forbidden', 'Only the team owner can refund a reward.', 403)
     if (reward.status !== 'funded') throw new TeamError('conflict', 'Only a funded escrow reward can be refunded.', 409)
-    next = { ...reward, status: 'refunded', updatedAt: now }
+    next = { ...reward, status: 'refunded', refundTransactionHash: hash, updatedAt: now }
     action = 'updated'
   } else {
     throw new TeamError('invalid_request', 'The reward status is invalid.', 400)
@@ -768,8 +768,14 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
     case 'task': {
       const address = normalizeAddress(command.address)
       if (!address || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(command.taskId) ||
-          !['assign', 'submit', 'approve', 'return'].includes(command.operation)) {
+          !['assign', 'submit', 'approve', 'return', 'refund'].includes(command.operation)) {
         throw new TeamError('invalid_request', 'The task action is invalid.', 400)
+      }
+      if (command.operation === 'refund') {
+        if (!command.escrow || command.escrow.status !== 'refunded') {
+          throw new TeamError('invalid_request', 'The reward refund status is invalid.', 400)
+        }
+        return applyRewardStatus(record, address, command.taskId, command.escrow)
       }
       let result: CommandResult = {
         address,

@@ -75,7 +75,7 @@ const emit = defineEmits<{
   'team-delete': []
   'track-change': [build: BuildPlan]
   'team-retry': []
-  'team-task': [taskId: string, operation: 'assign' | 'submit' | 'approve' | 'return', value?: string]
+  'team-task': [taskId: string, operation: 'assign' | 'submit' | 'approve' | 'return' | 'refund', value?: string]
 }>()
 
 type Tab = 'today' | 'plan' | 'flow' | 'build' | 'track' | 'team'
@@ -122,7 +122,7 @@ function compactAddress(address: string): string {
   return address.length > 15 ? `${address.slice(0, 8)}…${address.slice(-5)}` : address
 }
 
-function relayTeamTask(taskId: string, operation: 'assign' | 'submit' | 'approve' | 'return', value?: string): void {
+function relayTeamTask(taskId: string, operation: 'assign' | 'submit' | 'approve' | 'return' | 'refund', value?: string): void {
   emit('team-task', taskId, operation, value)
 }
 

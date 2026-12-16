@@ -71,6 +71,7 @@ export function sanitizeReward(
     const proofHash = typeof raw.proofHash === 'string' && HEX32.test(raw.proofHash) ? raw.proofHash : undefined
     const proofTransactionHash = typeof raw.proofTransactionHash === 'string' && HEX32.test(raw.proofTransactionHash) ? raw.proofTransactionHash : undefined
     const releaseTransactionHash = typeof raw.releaseTransactionHash === 'string' && HEX32.test(raw.releaseTransactionHash) ? raw.releaseTransactionHash : undefined
+    const refundTransactionHash = typeof raw.refundTransactionHash === 'string' && HEX32.test(raw.refundTransactionHash) ? raw.refundTransactionHash : undefined
     const updatedAt = typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : undefined
     return {
       recipient,
@@ -83,6 +84,7 @@ export function sanitizeReward(
       ...(proofHash ? { proofHash } : {}),
       ...(proofTransactionHash ? { proofTransactionHash } : {}),
       ...(releaseTransactionHash ? { releaseTransactionHash } : {}),
+      ...(refundTransactionHash ? { refundTransactionHash } : {}),
       createdAt,
       ...(updatedAt ? { updatedAt } : {}),
     }

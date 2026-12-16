@@ -12,6 +12,7 @@ export const USAGE_EVENTS = [
   'work_submitted',
   'work_approved',
   'work_returned',
+  'reward_refunded',
   'reward_confirmed',
 ] as const
 
@@ -176,7 +177,7 @@ export class UsageLedger {
         if ((user.events.team_opened ?? 0) > 0 || (user.events.team_created ?? 0) > 0) summary.teamParticipants += 1
         summary.teamActions += (user.events.tracker_saved ?? 0) +
           (user.events.task_assigned ?? 0) + (user.events.work_submitted ?? 0) +
-          (user.events.work_approved ?? 0) + (user.events.work_returned ?? 0)
+          (user.events.work_approved ?? 0) + (user.events.work_returned ?? 0) + (user.events.reward_refunded ?? 0)
         summary.rewardsConfirmed += user.events.reward_confirmed ?? 0
         summary.rewardedLuna += user.rewardedLuna
         if (user.source) sourceCounts.set(user.source, (sourceCounts.get(user.source) ?? 0) + 1)

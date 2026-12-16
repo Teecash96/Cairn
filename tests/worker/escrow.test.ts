@@ -3,6 +3,7 @@ import test from 'node:test'
 import { Keypair } from '@stellar/stellar-sdk'
 import {
   approveEscrowTask,
+  cancelEscrowTask,
   createEscrowTask,
   escrowConfigured,
   EscrowError,
@@ -77,6 +78,10 @@ test('escrow calls fail closed when the Worker is not configured', async () => {
     () => approveEscrowTask(empty, '0'),
     (error: unknown) => error instanceof EscrowError && error.status === 503,
   )
+  await assert.rejects(
+    () => cancelEscrowTask(empty, '0'),
+    (error: unknown) => error instanceof EscrowError && error.status === 503,
+  )
 })
 
 test('escrow calls reject bad input before any network request', async () => {
@@ -95,6 +100,10 @@ test('escrow calls reject bad input before any network request', async () => {
   )
   await assert.rejects(
     () => approveEscrowTask(env, 'abc'),
+    (error: unknown) => error instanceof EscrowError && error.status === 400,
+  )
+  await assert.rejects(
+    () => cancelEscrowTask(env, 'abc'),
     (error: unknown) => error instanceof EscrowError && error.status === 400,
   )
 })

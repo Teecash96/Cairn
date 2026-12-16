@@ -789,7 +789,7 @@ function retryTeamSave(): void {
 
 async function teamTaskAction(
   taskId: string,
-  operation: 'assign' | 'submit' | 'approve' | 'return',
+  operation: 'assign' | 'submit' | 'approve' | 'return' | 'refund',
   value?: string,
 ): Promise<void> {
   const state = teamResult.value
@@ -825,11 +825,12 @@ async function teamTaskAction(
       submit: 'Work submitted for approval',
       approve: 'Work approved. Any escrowed reward was released.',
       return: 'Task returned with feedback',
+      refund: 'Escrow reward refunded.',
     }
     notify(messages[operation], 'success')
   } catch (error) {
     teamSaveState.value = 'error'
-    teamError.value = error instanceof ApiError && error.code === 'conflict'
+    teamError.value = error instanceof ApiError && error.code === 'conflict' && operation !== 'refund'
       ? 'The team tracker changed. Reopen it, then try again.'
       : messageOf(error)
     notify(teamError.value, 'error')
