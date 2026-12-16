@@ -13,9 +13,12 @@ Saved plans stay in browser local storage until the person chooses to share. Gen
 ## Access
 
 Cairn plans and refinements are free after a signed Nimiq wallet session.
-Sharing, exports, local editing, and team workspaces are free. An owner can send
-a direct NIM reward to a named teammate after completed work; Cairn never holds
-the funds.
+Sharing, exports, local editing, and team workspaces are free. An owner can fund
+a USDC reward into a Stellar escrow contract on Stellar testnet for an assigned
+task. The teammate submits completion proof, the Worker records the SHA-256 hash
+of the proof on-chain, and owner approval releases the USDC to the teammate's
+Stellar address. Direct NIM rewards from the original Nimiq build are legacy;
+existing NIM reward records remain visible as history.
 
 There is no signup. The landing screen selects a Nimiq wallet address, which is
 the person's Cairn identity. A separate one-time signature protects generation

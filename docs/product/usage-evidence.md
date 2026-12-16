@@ -20,8 +20,8 @@ list or adding surveillance analytics.
 | Team workspaces | Successful protected team workspace creation |
 | Team participants | Distinct wallets that created or opened a protected team workspace |
 | Team actions | Successful tracker saves, assignments, submissions, approvals, and returns |
-| Rewards confirmed | Direct teammate reward transactions verified on the public Nimiq network and recorded once |
-| NIM rewarded | The sum of verified direct teammate reward amounts |
+| Rewards confirmed | Legacy direct NIM reward transactions from the original build, verified on the public Nimiq network and recorded once |
+| NIM rewarded | The sum of verified legacy direct NIM reward amounts. Stellar USDC escrow rewards are not counted on this dashboard yet |
 
 Product events are written only after the action succeeds. A failed generation,
 invalid assignment, rejected proof, or unconfirmed payment does not inflate the

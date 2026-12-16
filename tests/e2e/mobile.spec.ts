@@ -10,7 +10,7 @@ test('landing page explains the complete route without mobile overflow', async (
   await expect(page.getByText('Plan once')).toBeVisible()
   await expect(page.getByText('Work daily')).toBeVisible()
   await expect(page.getByText('Finish together')).toBeVisible()
-  await expect(page.getByText('No sign-ups. Your Nimiq wallet is your identity, team access key, and reward address.')).toBeVisible()
+  await expect(page.getByText('No sign-ups. Your Nimiq wallet is your identity and team access key. Task rewards pay USDC to a Stellar address you enter.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Connect wallet to create my plan' })).toBeVisible()
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)

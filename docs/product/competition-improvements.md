@@ -12,7 +12,7 @@ Cairn is no longer presented as only an AI plan generator. Its product route is:
 
 The distinction from a general AI chat is the persistent execution system after
 generation: editable product structure, daily focus, evidence, wallet-native
-teamwork, task approval, direct teammate rewards, and release preparation.
+teamwork, task approval, USDC escrow rewards for teammates, and release preparation.
 
 ## Improvements shipped
 
@@ -26,13 +26,13 @@ teamwork, task approval, direct teammate rewards, and release preparation.
 | Learning loop | Check-ins, validation experiments, the build journal, and progress-aware replanning are connected | Decisions can respond to evidence without replacing completed work |
 | Reporting | Progress, milestone, validation, and stakeholder drafts are built from recorded execution data and remain fully editable | Builders can communicate what happened without reconstructing the project from memory |
 | Teamwork | Nimiq wallet identity supports team discovery, roles, assignments, proof, owner review, and activity history | Named teammates can work in a protected Track workspace without creating Cairn accounts |
-| Rewards | An owner can reward approved work directly to the assigned teammate's Nimiq address | Payment is tied to verified contribution and Cairn never holds the funds |
+| Rewards | An owner funds a USDC reward on an assigned task in a Soroban escrow contract on Stellar testnet; the Worker records the proof hash on submission and releases the USDC to the teammate's Stellar address on approval | Payment is tied to verified contribution and the contract releases funds only to the recorded worker address. Legacy NIM rewards from the original build remain visible as history |
 | Release | Release mode checks readiness and creates product copy, social copy, a demo outline, known issues, metrics, and release notes | The workspace continues through launch instead of ending at planning |
 | Recovery | Meaningful progress triggers a JSON backup reminder | Device-local work has a clear recovery path before a browser or device change |
 | Accessibility | Secondary text meets WCAG AA contrast, browser zoom remains available, and the phone layout has no horizontal overflow | The core route remains readable and usable in a portrait mobile WebView |
 | Trust | Product metadata correctly describes Cairn as free; the public privacy copy explains each data boundary | Users are not shown an obsolete 1 NIM product price and can understand what leaves the device |
 | Operations | Sampled logs contain only API category, method, status, and duration | Service failures can be diagnosed without recording prompts, URLs, identifiers, wallets, bodies, or network addresses |
-| Usage evidence | A public dashboard counts distinct signed wallets, activation, repeat use, completed product actions, and confirmed NIM rewards | Judges can inspect real use while raw wallet addresses and project content remain private |
+| Usage evidence | A public dashboard counts distinct signed wallets, activation, repeat use, completed product actions, and confirmed legacy NIM rewards (Stellar escrow rewards are not counted yet) | Judges can inspect real use while raw wallet addresses and project content remain private |
 | Presentation | The social preview is a valid 1200 × 630 PNG and public copy uses the idea-to-release message | Shared links show the current product instead of an outdated planning-only description |
 
 ## Automated release evidence
@@ -64,7 +64,8 @@ deploys the Worker and static assets through Wrangler.
 - Planner generation and refinements send only the data required for that
   selected action.
 - Cairn has no email, password, profile, or Cairn username. The wallet address
-  is the identity, permission key, and direct reward address.
+  is the identity and permission key. Reward payouts go to the teammate's
+  Stellar address.
 - Aggregate product evidence uses a keyed wallet digest created inside one
   Durable Object. It does not store raw wallet addresses or project content,
   and referral cohorts smaller than three wallets remain hidden.
@@ -77,9 +78,11 @@ competition demonstration, use two Nimiq wallets to confirm this route:
 1. The owner connects a wallet and creates a protected team workspace.
 2. The invited wallet discovers and opens Teammate work without creating a plan.
 3. The owner assigns a task and the teammate submits completion proof.
-4. The owner approves the proof and sends a small direct NIM reward.
-5. Cairn keeps checking the public transaction automatically, survives a close
-   and reopen, and records the reward once without requesting another payment.
+4. The owner funds a small USDC reward on the assigned task before approval; the
+   Worker locks the USDC in the Stellar escrow contract.
+5. The teammate submits proof, the Worker records the hash on-chain, the owner
+   approves, and the contract releases the USDC to the teammate's Stellar
+   address. The task board shows the reward status from funded to released.
 
 Record this test in the demo video because it is the clearest proof that Cairn
 does more than a general AI chat.

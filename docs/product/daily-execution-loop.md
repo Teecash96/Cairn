@@ -7,8 +7,8 @@ after it writes a plan. It helps the builder choose today's work, record what
 happened, test assumptions, adjust the route, coordinate with wallet-identified
 teammates, and prepare a release.
 
-There is no Cairn signup. A Nimiq wallet is the user's identity, team access key,
-and direct reward address.
+There is no Cairn signup. A Nimiq wallet is the user's identity and team access
+key. Task rewards are paid in USDC to the teammate's Stellar address.
 
 ## The loop
 
@@ -24,7 +24,7 @@ and direct reward address.
 | Validate | Define a hypothesis, smallest test, target, result, and decision | Keep product evidence beside the plan |
 | Replan | Choose Replan from progress | Propose a small adjustment from current progress and evidence |
 | Approve | Review a teammate's completion proof | Approve the task or return it with a reason |
-| Reward | Send NIM for approved work | Lock the recipient to the assignee and verify the public transaction |
+| Reward | Fund a USDC reward for an assigned task | Hold the USDC in a Stellar escrow contract, record the proof hash on-chain, and release it to the teammate's Stellar address on approval (legacy NIM rewards remain visible as history) |
 | Release | Open Release mode | Check readiness and prepare a reusable launch pack |
 
 ## Today workspace
@@ -105,7 +105,7 @@ The team workflow is:
 3. The teammate filters My Tasks and submits completion proof.
 4. The owner approves the work or returns it with a reason.
 5. Cairn records the authenticated wallet and server time for each protected action.
-6. The owner can send NIM only after approval. The recipient is fixed to the assigned wallet.
+6. The owner can fund a USDC reward on an assigned open task before approval. The Worker records the SHA-256 proof hash when the assignee submits work, and on owner approval the escrow contract releases the USDC to the Stellar address recorded for that teammate. Legacy direct NIM rewards from the original build remain visible as history.
 
 For the complete team contract, see
 [wallet-native teammate accountability](wallet-native-accountability.md).
@@ -132,8 +132,9 @@ shares it.
 | PRD, flow, Build summary, journal, experiments, report drafts, release drafts | The user's device | Required by an explicit AI action or copied by the user |
 | Task status, labels, and dates | The user's device | The owner creates a public share or protected team workspace |
 | Private notes, priorities, and dependencies | The user's device | Never included in public shares or team snapshots |
-| Team membership, assignments, reviews, and reward proofs | Cairn's server | The owner creates and uses a protected team workspace |
+| Team membership, assignments, reviews, reward proofs, and escrow task IDs | Cairn's server | The owner creates and uses a protected team workspace |
 | Wallet address | Cairn's server during a signed session | The user connects and signs, or joins a protected team |
+| Stellar worker address, USDC reward amount, and proof hash | Cairn's server and the Stellar testnet RPC | The owner funds a reward, or the Worker records a proof or approval |
 
 JSON backup includes the private execution data so a builder can move or recover
 a route. Restoring a backup creates a new local route and does not inherit old
@@ -149,5 +150,5 @@ The execution loop is complete when:
 - Replanning preserves completed work and requires review before changes are applied.
 - Private execution records stay out of public shares and protected Track snapshots.
 - A teammate can find an invited route with only the invited wallet and a signature.
-- Only an approved, assigned teammate can be the recipient of a recorded reward.
+- A funded reward can be released only to the Stellar address recorded for the assigned teammate, and only after the owner approves a submitted proof.
 - Release mode produces an editable launch pack from the current route.
