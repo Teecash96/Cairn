@@ -15,6 +15,8 @@
 
 [Open Cairn](https://cairn.cairn-planner.workers.dev/) ·
 [Live usage evidence](https://cairn.cairn-planner.workers.dev/usage) ·
+[Contract ID and transactions](#contract-id-and-transactions) ·
+[How to run](#how-to-run) ·
 [Escrow contract](contracts/task-escrow/README.md) ·
 [Stellar Hacks: Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail) ·
 [Original competition](https://miniappscompetition.com/submissions/cycle2) ·
@@ -25,6 +27,10 @@
 [Release checklist](docs/release-checklist.md)
 
 ![Cairn turns a rough idea into work that ships through planning, focus, validation, collaboration, rewards, and release.](docs/screenshots/cairn-01-social-preview.png)
+
+*The screenshots and social preview in this README are from the original Nimiq
+build. The Stellar escrow reward flow uses the same task board with USDC reward
+status badges.*
 
 Cairn is a wallet-native execution workspace for indie builders and small
 product teams who lose good ideas inside AI chats and static planning documents.
@@ -527,7 +533,7 @@ the run; the on-chain transactions remain.
 - **Task board:** shows reward status badges and links to stellar.expert testnet. Owners can fund a reward only on an assigned task that is not done or approved. The approve action is blocked while the reward is only funded.
 - **Live testnet flow (local):** task 0 held 25 USDC, the proof hash was recorded, approval paid the worker, and the escrow balance went back to 0. Run with the Worker's own `createEscrowTask`, `submitEscrowProof`, and `approveEscrowTask` functions.
 - **Live testnet flow (deployed site):** task 1 (10 USDC) ran end to end through the deployed Worker's HTTP API at <https://cairn.cairn-planner.workers.dev>. A signed owner wallet funded the reward; a signed editor wallet submitted proof; the owner approved. `get_task(1)` shows `Released` and the worker balance rose by 10 USDC.
-- **Checks that pass:** `npm run typecheck`, `npm test` (99 tests), `npm run build`, `wrangler deploy --dry-run`, and contract `cargo test` (14 tests) plus the WASM release build.
+- **Checks that pass:** `npm run check` (typecheck, 99 tests, secret scan, dependency audit, build), `npm run test:e2e` (7 Playwright tests), `wrangler deploy --dry-run`, and contract `cargo test` (14 tests) plus the WASM release build. Both passed in GitHub Actions on the merged PRs.
 - **Original Cairn features:** plans, Today, Track, team workspaces, sign-in, and public shares still work as before. Existing NIM reward records still display.
 
 ### What is unfinished
@@ -535,7 +541,7 @@ the run; the on-chain transactions remain.
 - **UI not clicked through in a browser.** The deployed API flow was tested with signed test wallets and a script, not by clicking the reward sheet and status badges in the app. Those changes pass type checks and tests, but we did not view them in a browser.
 - **Operator custody.** The Worker holds one Stellar secret key for all teams. Users do not sign Stellar transactions. Per-user Stellar wallets are the next step.
 - **Funding the operator** is manual. The operator account must hold testnet USDC (and a trustline for the asset) before rewards can be funded. There is no faucet or on-ramp in the app. The operator key is stored locally in `cairn/.stellar/` (gitignored) and is not backed up anywhere else.
-- **Legacy Nimiq docs.** Screenshots, public pages, and some docs still describe the Nimiq-only build. The usage dashboard does not count Stellar escrow rewards.
+- **Legacy Nimiq screenshots and older docs.** The screenshots above, the social card, and some older docs still describe the Nimiq-only build. The public pages, privacy policy, and main product docs now describe the Stellar escrow. The usage dashboard does not count Stellar escrow rewards yet.
 - **Contract limits.** Not audited, testnet only, one token per deployment, task IDs are a counter, no delete function. See [known limits](contracts/task-escrow/README.md#known-limits).
 
 ### How to run
@@ -546,6 +552,7 @@ npm install
 npm run dev          # UI at http://localhost:5173
 npm run typecheck
 npm test             # 99 tests
+npm run test:e2e     # 7 Playwright tests (run npx playwright install chromium first)
 npm run build
 
 # 2. Escrow contract
