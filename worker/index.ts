@@ -359,7 +359,7 @@ async function handleTeamTask(env: Env, request: Request, teamId: string, taskId
   const session = await requireSession(env, request)
   if (!session) return authRequired(cors)
   const operation = raw.operation
-  if (operation !== 'assign' && operation !== 'submit' && operation !== 'approve' && operation !== 'return') {
+  if (operation !== 'assign' && operation !== 'submit' && operation !== 'approve' && operation !== 'return' && operation !== 'refund') {
     return fail('invalid_request', 'Choose a valid task action.', 400, cors)
   }
   if (await tooFastByKey(env, session.address, 'team-task', 40)) return fail('rate_limited', 'Please wait before changing another task.', 429, cors)
@@ -369,12 +369,19 @@ async function handleTeamTask(env: Env, request: Request, teamId: string, taskId
     const baseUrl = teamBaseUrl(env, request)
     const team = await getTeam(env, teamId, session.address, baseUrl)
     const task = team.build.milestones.flatMap((milestone) => milestone.tasks).find((candidate) => candidate.id === taskId)
-    let escrow: { status: 'proof_submitted' | 'released'; transactionHash: string; proofHash?: string } | undefined
+    let escrow: { status: 'proof_submitted' | 'released' | 'refunded'; transactionHash: string; proofHash?: string } | undefined
 
     if (operation === 'approve' && task?.reward?.status === 'funded') {
       return fail('conflict', 'The teammate must submit proof before you approve the reward.', 409, cors)
     }
-    if (operation === 'submit' && task?.reward?.status === 'funded' && task.reward.escrowTaskId) {
+    if (operation === 'refund') {
+      if (team.role !== 'owner') return fail('forbidden', 'Only the team owner can refund a reward.', 403, cors)
+      if (task?.reward?.status !== 'funded' || !task.reward.escrowTaskId) {
+        return fail('conflict', 'Only a funded escrow reward with no proof can be refunded.', 409, cors)
+      }
+      const refunded = await cancelEscrowTask(env, task.reward.escrowTaskId)
+      escrow = { status: 'refunded', transactionHash: refunded.transactionHash }
+    } else if (operation === 'submit' && task?.reward?.status === 'funded' && task.reward.escrowTaskId) {
       if (typeof raw.note !== 'string' || raw.note.trim().length < 2) {
         return fail('invalid_request', 'Add a short completion note or proof link.', 400, cors)
       }
@@ -396,6 +403,7 @@ async function handleTeamTask(env: Env, request: Request, teamId: string, taskId
       submit: 'work_submitted',
       approve: 'work_approved',
       return: 'work_returned',
+      refund: 'reward_refunded',
     }
     await recordUsage(env, session.address, usageEvent[operation])
     return json(result, 200, cors)

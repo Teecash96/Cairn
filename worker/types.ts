@@ -145,6 +145,7 @@ export interface TaskReward {
   proofHash?: string
   proofTransactionHash?: string
   releaseTransactionHash?: string
+  refundTransactionHash?: string
   createdAt: number
   updatedAt?: number
   /** Legacy direct NIM reward amount. */

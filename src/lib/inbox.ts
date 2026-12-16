@@ -203,6 +203,8 @@ export function buildWalletInbox(
               ? 'refunded the escrow reward'
               : 'funded the escrow reward'
         }
+      } else if (entry.action === 'updated' && entry.detail === 'Escrow reward refunded') {
+        label = 'refunded the escrow reward'
       }
       inbox.activity.push({
         ...entry,

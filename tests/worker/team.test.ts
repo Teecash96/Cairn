@@ -369,6 +369,12 @@ test('records a funded USDC escrow reward and tracks proof and release status', 
   assert.equal(submitted.build.milestones[0]!.tasks[0]!.reward?.proofHash, 'cd'.repeat(32))
   assert.equal(submitted.build.milestones[0]!.tasks[0]!.reward?.proofTransactionHash, 'ef'.repeat(32))
   await assert.rejects(
+    () => updateTeamTask(testEnv, created.teamId, owner, taskId, 'refund', {
+      escrow: { status: 'refunded', transactionHash: '34'.repeat(32) },
+    }, 'https://cairn.example'),
+    (error: unknown) => error instanceof TeamError && error.code === 'conflict',
+  )
+  await assert.rejects(
     () => updateTeamTask(testEnv, created.teamId, address(99), taskId, 'submit', { note: 'Not my work' }, 'https://cairn.example'),
     (error: unknown) => error instanceof TeamError && error.code === 'forbidden',
   )
@@ -402,6 +408,45 @@ test('records a funded USDC escrow reward and tracks proof and release status', 
       ...edited,
       milestones: [{ ...edited.milestones[0]!, tasks: [] }],
     }, afterEdit.revision, 'https://cairn.example'),
+    (error: unknown) => error instanceof TeamError && error.code === 'conflict',
+  )
+})
+
+test('owner can refund a funded escrow reward before proof, and not after proof', async () => {
+  const kv = new MemoryKV()
+  const testEnv = env(kv)
+  const owner = address(22)
+  const member = address(23)
+  const created = await createTeam(testEnv, owner, {
+    planId: 'refund-plan', name: 'Refund team', build: build(),
+  }, 'https://cairn.example')
+  const joined = await addMember(testEnv, created.teamId, owner, member, 'editor', 'https://cairn.example')
+  const taskId = joined.build.milestones[0]!.tasks[0]!.id
+  const assigned = await updateTeamTask(testEnv, created.teamId, owner, taskId, 'assign', { assignee: member }, 'https://cairn.example')
+  const funded = await recordReward(testEnv, created.teamId, owner, {
+    taskId, recipient: member, workerAddress: STELLAR_WORKER, amountUsdc: '25',
+    escrowTaskId: '1', contractId: STELLAR_CONTRACT, transactionHash: 'ab'.repeat(32), revision: assigned.revision,
+  }, 'https://cairn.example')
+
+  await assert.rejects(
+    () => updateTeamTask(testEnv, created.teamId, member, taskId, 'refund', {
+      escrow: { status: 'refunded', transactionHash: '34'.repeat(32) },
+    }, 'https://cairn.example'),
+    (error: unknown) => error instanceof TeamError && error.code === 'forbidden',
+  )
+  const refunded = await updateTeamTask(testEnv, created.teamId, owner, taskId, 'refund', {
+    escrow: { status: 'refunded', transactionHash: '34'.repeat(32) },
+  }, 'https://cairn.example')
+  const reward = refunded.build.milestones[0]!.tasks[0]!.reward
+  assert.equal(reward?.status, 'refunded')
+  assert.equal(reward?.refundTransactionHash, '34'.repeat(32))
+  assert.equal(refunded.build.milestones[0]!.tasks[0]!.approvalStatus, undefined)
+  assert.equal(refunded.activity.at(-1)?.detail, 'Escrow reward refunded')
+
+  await assert.rejects(
+    () => updateTeamTask(testEnv, created.teamId, owner, taskId, 'refund', {
+      escrow: { status: 'refunded', transactionHash: '56'.repeat(32) },
+    }, 'https://cairn.example'),
     (error: unknown) => error instanceof TeamError && error.code === 'conflict',
   )
 })

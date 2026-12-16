@@ -38,7 +38,7 @@ function rewardLabel(reward: NonNullable<Task['reward']>): string {
 
 function rewardLink(reward: NonNullable<Task['reward']>): string {
   if (reward.workerAddress) {
-    const hash = reward.releaseTransactionHash ?? reward.proofTransactionHash ?? reward.transactionHash
+    const hash = reward.releaseTransactionHash ?? reward.refundTransactionHash ?? reward.proofTransactionHash ?? reward.transactionHash
     return `https://stellar.expert/explorer/testnet/tx/${hash}`
   }
   return `https://nimiq.watch/#${reward.transactionHash}`
@@ -57,7 +57,7 @@ const { readOnly = false, editing = false, teamMode = false, teamAddress = '', t
 }>()
 
 const emit = defineEmits<{
-  'team-task': [taskId: string, operation: 'assign' | 'submit' | 'approve' | 'return', value?: string]
+  'team-task': [taskId: string, operation: 'assign' | 'submit' | 'approve' | 'return' | 'refund', value?: string]
   'team-reward': [address: string]
 }>()
 
@@ -289,6 +289,12 @@ function returnTask(task: Task): void {
   const note = window.prompt('Tell the assignee what must change.')?.trim()
   if (note) emit('team-task', task.id, 'return', note)
 }
+
+function refundReward(task: Task): void {
+  const amount = task.reward?.amountUsdc ? `${task.reward.amountUsdc} USDC ` : ''
+  if (!window.confirm(`Refund the ${amount}escrow reward? This cancels the reward and returns the USDC to Cairn's Stellar service account. This cannot be undone.`)) return
+  emit('team-task', task.id, 'refund')
+}
 </script>
 
 <template>
@@ -397,6 +403,15 @@ function returnTask(task: Task): void {
                 @click="emit('team-reward', task.assignee)"
               >
                 Fund USDC reward
+              </button>
+              <button
+                v-if="teamRole === 'owner' && task.reward?.status === 'funded' && task.reward.escrowTaskId"
+                type="button"
+                class="btn btn--secondary btn--sm"
+                :disabled="teamBusy"
+                @click="refundReward(task)"
+              >
+                Refund reward
               </button>
             </div>
             <div class="task-actions">
