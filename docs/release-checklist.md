@@ -18,7 +18,10 @@
 - [ ] Generate a plan and confirm Today, Plan, Flow, Build, and Track render
 - [ ] Open the sample and confirm Today, Plan, Flow, Build, and Track fit without horizontal overflow
 - [ ] Confirm generation and refinement work without payment
-- [ ] With two test wallets and a funded Stellar testnet operator, fund a small USDC reward on an assigned task, submit proof, approve, and confirm the USDC reaches the teammate's Stellar address
+- [ ] With two test wallets and a funded Stellar testnet operator, fund a small USDC reward on an assigned task, submit proof, approve, and confirm the USDC reaches the teammate's Stellar address (the worker Stellar wallet needs a trustline for the reward asset)
+- [ ] Connect Freighter, fund a reward owned by the Freighter address, refund it with a Freighter signature, and confirm the task board shows **In escrow** then **Refunded**
+- [ ] Fund an open bounty, claim it as an Editor with a Stellar address, submit proof, approve, and confirm **Released** with a claim deadline
+- [ ] Open `/proof/<teamId>/<taskId>` and confirm **Verified on Stellar testnet**, and check `/usage` counts escrowed rewards funded, proved, released, and USDC released
 - [ ] Confirm the task board shows the escrow reward status and the approve action is blocked until proof is submitted
 - [ ] Invite a second wallet and test Viewer and Editor access to Track
 - [ ] Confirm the teammate cannot read the PRD, Flow, Build summary, or private notes

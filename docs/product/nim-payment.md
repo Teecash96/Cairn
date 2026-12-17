@@ -28,7 +28,9 @@ release.
 ## Release checks
 
 Test free generation and refinement with an authenticated wallet. Separately,
-use two test wallets and a funded Stellar testnet operator to verify one small
-USDC escrow reward: fund, submit proof, approve, and confirm the USDC reaches
-the teammate's Stellar address. Do not initiate a real transfer during
-automated QA.
+use two test wallets and a funded Stellar testnet operator to verify a small
+escrow reward flow on testnet: fund an assigned reward and a bounty, refund a
+Freighter-owned reward, submit proof, approve or claim, confirm the token reaches
+the worker's Stellar address (with a trustline for classic assets), and check
+the public proof receipt and usage counts. Automated QA uses testnet only and
+never moves real funds.

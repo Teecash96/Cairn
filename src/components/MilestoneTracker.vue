@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import TrackerEditorSheet from './TrackerEditorSheet.vue'
+import BountyClaimSheet from './BountyClaimSheet.vue'
 import { newId, type BuildPlan, type Milestone, type Task, type TaskStatus } from '../lib/plan'
 import {
   allTasks,
@@ -29,6 +30,9 @@ const REWARD_STATUS_LABEL: Record<NonNullable<Task['reward']>['status'] & string
 }
 
 function rewardLabel(reward: NonNullable<Task['reward']>): string {
+  if (reward.openBounty && reward.amountUsdc && reward.status) {
+    return `${reward.amountUsdc} USDC · Open bounty`
+  }
   if (reward.workerAddress && reward.amountUsdc && reward.status) {
     return `${reward.amountUsdc} USDC · ${REWARD_STATUS_LABEL[reward.status]}`
   }
@@ -37,11 +41,20 @@ function rewardLabel(reward: NonNullable<Task['reward']>): string {
 }
 
 function rewardLink(reward: NonNullable<Task['reward']>): string {
-  if (reward.workerAddress) {
+  if (reward.escrowTaskId || reward.workerAddress) {
     const hash = reward.releaseTransactionHash ?? reward.refundTransactionHash ?? reward.proofTransactionHash ?? reward.transactionHash
     return `https://stellar.expert/explorer/testnet/tx/${hash}`
   }
   return `https://nimiq.watch/#${reward.transactionHash}`
+}
+
+function deadlinePassed(task: Task): boolean {
+  return Boolean(task.reward?.claimDeadline && Math.floor(Date.now() / 1000) >= task.reward.claimDeadline)
+}
+
+function deadlineLabel(task: Task): string {
+  if (!task.reward?.claimDeadline) return ''
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(task.reward.claimDeadline * 1000)
 }
 
 const build = defineModel<BuildPlan>({ required: true })
@@ -57,7 +70,7 @@ const { readOnly = false, editing = false, teamMode = false, teamAddress = '', t
 }>()
 
 const emit = defineEmits<{
-  'team-task': [taskId: string, operation: 'assign' | 'submit' | 'approve' | 'return' | 'refund', value?: string]
+  'team-task': [taskId: string, operation: 'assign' | 'submit' | 'approve' | 'return' | 'refund' | 'claim' | 'claim-bounty', value?: string]
   'team-reward': [address: string]
 }>()
 
@@ -72,6 +85,7 @@ const view = ref<View>('board')
 const filter = ref<Filter>('all')
 const filterOptions = computed<Filter[]>(() => teamMode ? ['all', 'mine', 'todo', 'in_progress', 'done', 'blocked'] : ['all', 'todo', 'in_progress', 'done', 'blocked'])
 const editor = ref<EditorState>(null)
+const claiming = ref<Task | null>(null)
 
 const stats = computed(() => projectStats(build.value))
 const recommendation = computed(() => recommendedTask(build.value))
@@ -292,8 +306,29 @@ function returnTask(task: Task): void {
 
 function refundReward(task: Task): void {
   const amount = task.reward?.amountUsdc ? `${task.reward.amountUsdc} USDC ` : ''
-  if (!window.confirm(`Refund the ${amount}escrow reward? This cancels the reward and returns the USDC to Cairn's Stellar service account. This cannot be undone.`)) return
+  const signer = task.reward?.ownerAddress
+    ? 'Your connected Stellar wallet will sign the refund transaction.'
+    : 'Cairn\'s Stellar service signer will refund the funder.'
+  if (!window.confirm(`Refund the ${amount}escrow reward? This cancels the reward and returns the tokens to the funder. ${signer} This cannot be undone.`)) return
   emit('team-task', task.id, 'refund')
+}
+
+function claimBounty(task: Task): void {
+  if (!task.reward?.openBounty) return
+  claiming.value = task
+}
+
+function submitClaim(address: string): void {
+  const task = claiming.value
+  if (!task) return
+  claiming.value = null
+  emit('team-task', task.id, 'claim-bounty', address)
+}
+
+function claimReward(task: Task): void {
+  const amount = task.reward?.amountUsdc ? `${task.reward.amountUsdc} USDC ` : ''
+  if (!window.confirm(`Claim the ${amount}reward? The claim deadline passed. The reward goes to the worker Stellar address recorded on the escrow task.`)) return
+  emit('team-task', task.id, 'claim')
 }
 </script>
 
@@ -382,6 +417,8 @@ function refundReward(task: Task): void {
               <span v-if="task.dueDate" class="due" :class="{ 'due--late': isOverdue(task) }">{{ isOverdue(task) ? 'Overdue' : 'Due' }} {{ displayDate(task.dueDate) }}</span>
               <a v-if="task.reward" class="badge badge--reward" :href="rewardLink(task.reward)" target="_blank" rel="noopener noreferrer" @click.stop>{{ rewardLabel(task.reward) }} ↗</a>
             </div>
+            <div v-if="teamMode && task.reward?.openBounty && task.reward.status === 'funded'" class="task-proof"><strong>Open bounty:</strong> Any Editor can claim this task and add their Stellar address for the reward.</div>
+            <div v-if="teamMode && task.reward?.status === 'proof_submitted' && task.reward.claimDeadline" class="task-proof"><strong>Claim deadline:</strong> {{ deadlineLabel(task) }}<template v-if="deadlinePassed(task)"> · Deadline passed</template></div>
             <div v-if="teamMode && task.completionNote" class="task-proof"><strong>Completion:</strong> {{ task.completionNote }}</div>
             <div v-if="teamMode && task.reviewNote" class="task-proof task-proof--return"><strong>Owner:</strong> {{ task.reviewNote }}</div>
             <div v-if="teamMode && !readOnly" class="team-task-actions">
@@ -391,6 +428,8 @@ function refundReward(task: Task): void {
               </select>
               <span v-else-if="teamRole === 'owner'" class="assignment-empty muted">Add an Editor to assign this task.</span>
               <button v-if="teamRole === 'editor' && task.assignee === teamAddress.replace(/\s+/g, '').toUpperCase() && task.approvalStatus !== 'pending' && task.approvalStatus !== 'approved'" type="button" class="btn btn--secondary btn--sm" :disabled="teamBusy" @click="submitTask(task)">Submit work</button>
+              <button v-if="teamRole === 'editor' && task.reward?.openBounty && task.reward.status === 'funded' && !task.assignee" type="button" class="btn btn--primary btn--sm" :disabled="teamBusy" @click="claimBounty(task)">Claim bounty</button>
+              <button v-if="task.reward?.status === 'proof_submitted' && deadlinePassed(task) && (teamRole === 'owner' || task.assignee === teamAddress.replace(/\s+/g, '').toUpperCase())" type="button" class="btn btn--primary btn--sm" :disabled="teamBusy" @click="claimReward(task)">Claim reward</button>
               <template v-if="teamRole === 'owner' && task.approvalStatus === 'pending'">
                 <button type="button" class="btn btn--primary btn--sm" :disabled="teamBusy" @click="emit('team-task', task.id, 'approve')">Approve</button>
                 <button type="button" class="btn btn--secondary btn--sm" :disabled="teamBusy" @click="returnTask(task)">Return</button>
@@ -485,6 +524,14 @@ function refundReward(task: Task): void {
     </section>
 
     <p v-if="readOnly" class="shared-note faint">Shared view shows progress, dates, and labels. Notes, priorities, and dependency details stay private.</p>
+
+    <BountyClaimSheet
+      v-if="claiming"
+      :key="claiming.id"
+      :task="claiming"
+      @claim="submitClaim"
+      @close="claiming = null"
+    />
 
     <TrackerEditorSheet
       v-if="editor"

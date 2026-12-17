@@ -14,6 +14,9 @@ export const USAGE_EVENTS = [
   'work_returned',
   'reward_refunded',
   'reward_confirmed',
+  'escrow_reward_funded',
+  'escrow_proof_submitted',
+  'escrow_reward_released',
 ] as const
 
 export type UsageEvent = typeof USAGE_EVENTS[number]
@@ -25,6 +28,8 @@ interface UsageUser {
   source?: string
   events: Partial<Record<UsageEvent, number>>
   rewardedLuna: number
+  /** Total escrow USDC released, in the token's smallest unit (7 decimals). */
+  escrowUsdcReleased?: number
 }
 
 export interface UsageSummary {
@@ -42,6 +47,10 @@ export interface UsageSummary {
   teamActions: number
   rewardsConfirmed: number
   rewardedLuna: number
+  escrowRewardsFunded: number
+  escrowProofsSubmitted: number
+  escrowRewardsReleased: number
+  escrowUsdcReleased: string
   sources: Array<{ source: string; wallets: number }>
 }
 
@@ -81,8 +90,20 @@ function emptySummary(now = 0): UsageSummary {
     teamActions: 0,
     rewardsConfirmed: 0,
     rewardedLuna: 0,
+    escrowRewardsFunded: 0,
+    escrowProofsSubmitted: 0,
+    escrowRewardsReleased: 0,
+    escrowUsdcReleased: '0',
     sources: [],
   }
+}
+
+function formatTokenAmount(raw: number): string {
+  const stroops = BigInt(Math.max(0, Math.trunc(raw)))
+  const scale = 10_000_000n
+  const whole = stroops / scale
+  const fraction = (stroops % scale).toString().padStart(7, '0').replace(/0+$/, '')
+  return fraction ? `${whole}.${fraction}` : whole.toString()
 }
 
 /**
@@ -125,6 +146,9 @@ export class UsageLedger {
     const rewardedLuna = event === 'reward_confirmed' && Number.isSafeInteger(input.rewardedLuna) && Number(input.rewardedLuna) > 0
       ? Math.min(Number(input.rewardedLuna), 100_000_000_000)
       : 0
+    const escrowUsdc = event === 'escrow_reward_released' && Number.isSafeInteger(input.escrowUsdc) && Number(input.escrowUsdc) > 0
+      ? Math.min(Number(input.escrowUsdc), 10_000_000_000_000)
+      : 0
     const key = await this.walletKey(address)
 
     await this.storage.transaction(async (transaction) => {
@@ -142,6 +166,7 @@ export class UsageLedger {
           [event]: (prior?.events[event] ?? 0) + 1,
         },
         rewardedLuna: (prior?.rewardedLuna ?? 0) + rewardedLuna,
+        escrowUsdcReleased: (prior?.escrowUsdcReleased ?? 0) + escrowUsdc,
       }
       await transaction.put(key, record)
       await transaction.put('meta:updatedAt', at)
@@ -155,6 +180,7 @@ export class UsageLedger {
     const today = dayOf(now)
     const sevenDaysAgo = dayOf(now - 6 * 24 * 60 * 60 * 1000)
     const sourceCounts = new Map<string, number>()
+    let escrowUsdcReleased = 0
     let startAfter: string | undefined
 
     do {
@@ -180,10 +206,16 @@ export class UsageLedger {
           (user.events.work_approved ?? 0) + (user.events.work_returned ?? 0) + (user.events.reward_refunded ?? 0)
         summary.rewardsConfirmed += user.events.reward_confirmed ?? 0
         summary.rewardedLuna += user.rewardedLuna
+        summary.escrowRewardsFunded += user.events.escrow_reward_funded ?? 0
+        summary.escrowProofsSubmitted += user.events.escrow_proof_submitted ?? 0
+        summary.escrowRewardsReleased += user.events.escrow_reward_released ?? 0
+        escrowUsdcReleased += user.escrowUsdcReleased ?? 0
         if (user.source) sourceCounts.set(user.source, (sourceCounts.get(user.source) ?? 0) + 1)
       }
       if (page.size < 1000) break
     } while (startAfter)
+
+    summary.escrowUsdcReleased = formatTokenAmount(escrowUsdcReleased)
 
     // Small source cohorts can identify an individual. Suppress them until at
     // least three independently verified wallets share the same source.
@@ -212,7 +244,7 @@ export async function recordUsage(
   env: Env,
   address: string,
   event: UsageEvent,
-  options: { source?: unknown; rewardedLuna?: number } = {},
+  options: { source?: unknown; rewardedLuna?: number; escrowUsdc?: number } = {},
 ): Promise<void> {
   const target = stub(env)
   if (!target) return

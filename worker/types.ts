@@ -127,18 +127,26 @@ export interface Task {
 export type RewardStatus = 'funded' | 'proof_submitted' | 'released' | 'refunded'
 
 export interface TaskReward {
-  /** Nimiq address of the teammate who did the work. */
+  /** Nimiq address of the teammate who did the work. Empty for an open bounty. */
   recipient: string
-  /** Stellar address that receives the USDC on approval. */
+  /** Stellar address that receives the reward on approval. */
   workerAddress?: string
-  /** USDC reward amount as a decimal string, for example "25". */
+  /** Reward amount as a decimal string, for example "25". */
   amountUsdc?: string
+  /** Reward token contract. Defaults to the escrow contract's token. */
+  tokenAddress?: string
   /** Task ID in the escrow contract. */
   escrowTaskId?: string
   /** Escrow contract ID on Stellar. */
   contractId?: string
   /** Escrow lifecycle state. Absent on legacy direct NIM rewards. */
   status?: RewardStatus
+  /** True while the task is an open bounty with no worker yet. */
+  openBounty?: boolean
+  /** Stellar wallet that signs approval and refund. Absent for operator-signed tasks. */
+  ownerAddress?: string
+  /** Unix seconds after which the worker can claim after proof. */
+  claimDeadline?: number
   /** Transaction that funded the escrow task (or the legacy NIM payment). */
   transactionHash: string
   /** SHA-256 of the completion note, recorded on-chain. */

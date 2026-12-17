@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { shortAddress } from '../lib/units'
-import type { TeamMember, TeamRole } from '../lib/api'
+import type { EscrowStatus, TeamMember, TeamRole } from '../lib/api'
 
 const {
   teamId = null,
@@ -13,6 +13,8 @@ const {
   error = null,
   syncing = false,
   completedTasks = [],
+  stellarAddress = null,
+  escrowStatus = null,
 } = defineProps<{
   teamId?: string | null
   owner?: string
@@ -22,7 +24,9 @@ const {
   loading?: boolean
   error?: string | null
   syncing?: boolean
-  completedTasks?: Array<{ id: string; text: string; rewarded: boolean; assignee?: string; fundable: boolean }>
+  completedTasks?: Array<{ id: string; text: string; rewarded: boolean; assignee?: string; fundable: boolean; openBounty: boolean }>
+  stellarAddress?: string | null
+  escrowStatus?: EscrowStatus | null
 }>()
 
 const emit = defineEmits<{
@@ -32,6 +36,8 @@ const emit = defineEmits<{
   remove: [address: string]
   copy: [url: string]
   reward: [address: string]
+  'reward-open': []
+  'connect-stellar': []
   delete: []
   'open-track': []
 }>()
@@ -157,6 +163,32 @@ function confirmRemove(member: TeamMember): void {
         </button>
       </div>
 
+      <div v-if="role === 'owner'" class="team-bounty card">
+        <div>
+          <strong>Open bounty</strong>
+          <p class="muted">Fund an unassigned task. Any Editor can claim it, add a Stellar address, and submit proof.</p>
+        </div>
+        <button type="button" class="btn btn--secondary btn--sm" :disabled="loading || !completedTasks.some((task) => task.openBounty)" @click="emit('reward-open')">
+          {{ completedTasks.some((task) => task.openBounty) ? 'Fund open bounty' : 'Add an unassigned task first' }}
+        </button>
+      </div>
+
+      <div v-if="role === 'owner'" class="team-stellar card">
+        <div>
+          <strong>Your Stellar wallet</strong>
+          <p class="muted">
+            <template v-if="stellarAddress">Connected: <span class="mono">{{ shortAddress(stellarAddress) }}</span>. You sign reward approvals and refunds in Freighter.</template>
+            <template v-else>Connect Freighter to sign reward approvals and refunds yourself. Without it, Cairn's service signer is the fallback.</template>
+          </p>
+          <p v-if="escrowStatus?.low" class="team-stellar__warn" role="status">
+            Testnet escrow balance is {{ escrowStatus.balanceUsdc }} USDC (below {{ escrowStatus.minBalanceUsdc }} USDC). Top up the operator account before funding.
+          </p>
+          <p v-else-if="escrowStatus" class="team-stellar__balance">Testnet escrow balance: {{ escrowStatus.balanceUsdc }} USDC</p>
+        </div>
+        <button v-if="!stellarAddress" type="button" class="btn btn--secondary btn--sm" :disabled="loading" @click="emit('connect-stellar')">Connect Freighter</button>
+        <span v-else class="badge badge--accent">Connected</span>
+      </div>
+
       <section v-if="role === 'owner'" class="team-danger card">
         <div><strong>Delete team workspace</strong><p class="muted">This revokes the protected link and removes the server copy of Track.</p></div>
         <div v-if="confirmingDelete" class="team-danger__actions">
@@ -197,12 +229,18 @@ function confirmRemove(member: TeamMember): void {
 .team-assign > div { min-width: 0; }
 .team-assign p { margin-top: var(--s1); font-size: var(--text-xs); line-height: var(--leading); }
 .team-assign .btn { flex: 0 0 auto; }
+.team-bounty, .team-stellar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.team-bounty > div, .team-stellar > div { min-width: 0; }
+.team-bounty p, .team-stellar p { margin-top: var(--s1); font-size: var(--text-xs); line-height: var(--leading); overflow-wrap: anywhere; }
+.team-bounty .btn, .team-stellar .btn { flex: 0 0 auto; }
+.team-stellar__warn { color: var(--danger); }
+.team-stellar__balance { color: var(--text-muted); }
 .team-danger { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); }
 .team-danger p { margin-top: var(--s1); font-size: var(--text-xs); }
 .team-danger__actions { display: flex; gap: var(--s2); }
 @media (max-width: 28rem) {
   .member-row { align-items: flex-start; flex-direction: column; }
   .member-row__actions { align-self: stretch; justify-content: flex-end; }
-  .team-assign { align-items: stretch; flex-direction: column; }
+  .team-assign, .team-bounty, .team-stellar { align-items: stretch; flex-direction: column; }
 }
 </style>

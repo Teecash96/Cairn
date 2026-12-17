@@ -64,7 +64,7 @@ NIMIQ_RPC_URL = "https://rpc.nimiqwatch.com"
 # STELLAR_ESCROW_SECRET is the operator secret key, set with:
 #   wrangler secret put STELLAR_ESCROW_SECRET
 STELLAR_RPC_URL = "https://soroban-testnet.stellar.org"
-STELLAR_ESCROW_CONTRACT = "CBOOCCWHW5AEGZ3TCENQGN4FB5GWU5YSI32BHFRSPC5ZC52YJIOAZMAI"
+STELLAR_ESCROW_CONTRACT = "CBN3M5LL3KOMMT7KQQW5MYJYET5YIKPAFSUV5KEVKEQJ2GX3FLW3YG6X"
 
 # Hard ceiling on generations per UTC day, across all users. This is the backstop
 # that makes it impossible for anyone to run up an unbounded Gemini bill.

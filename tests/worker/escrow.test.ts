@@ -4,12 +4,16 @@ import { Keypair } from '@stellar/stellar-sdk'
 import {
   approveEscrowTask,
   cancelEscrowTask,
+  checkEscrowTrustline,
   createEscrowTask,
   escrowConfigured,
+  escrowRpcFailure,
   EscrowError,
+  formatStroops,
   isValidStellarAddress,
   parseUsdc,
   proofHashHex,
+  simulationMissingTrustline,
   submitEscrowProof,
 } from '../../worker/escrow.ts'
 import type { Env } from '../../worker/types.ts'
@@ -37,6 +41,51 @@ test('rejects invalid, zero, negative, over-precise, and huge USDC amounts', () 
   for (const value of ['', '0', '0.0000000', '-1', '1.12345678', '1e5', 'abc', '1000000.1', '1000001', null, undefined, {}]) {
     assert.equal(parseUsdc(value), null, `expected ${String(value)} to be rejected`)
   }
+})
+
+test('explains trustline and escrow state errors clearly', () => {
+  const trustline = escrowRpcFailure(new Error('HostError: Error(Contract, #13)'))
+  assert.equal(trustline.status, 409)
+  assert.match(trustline.message, /trustline/)
+  const state = escrowRpcFailure(new Error('transaction simulation failed: Error(Contract, #5)'))
+  assert.match(state.message, /right state/)
+  const network = escrowRpcFailure(new Error('fetch failed'))
+  assert.equal(network.status, 502)
+})
+
+test('detects a missing trustline from a simulated token transfer', () => {
+  assert.equal(simulationMissingTrustline({ error: 'HostError: Error(Contract, #13)' }), true)
+  assert.equal(simulationMissingTrustline({ error: 'trustline missing' }), true)
+  assert.equal(simulationMissingTrustline({ result: { retval: null } }), false)
+  assert.equal(simulationMissingTrustline({ error: 'Error(Contract, #10)' }), false)
+  assert.equal(simulationMissingTrustline({}), false)
+})
+
+test('trustline checks reject bad addresses before any network request', async () => {
+  const env = escrowEnv()
+  await assert.rejects(
+    () => checkEscrowTrustline(env, { address: 'bad-address' }),
+    (error: unknown) => error instanceof EscrowError && error.status === 400,
+  )
+  await assert.rejects(
+    () => checkEscrowTrustline(env, { address: CONTRACT_ID }),
+    (error: unknown) => error instanceof EscrowError && error.status === 400,
+  )
+  await assert.rejects(
+    () => checkEscrowTrustline(env, { address: Keypair.random().publicKey(), token: 'bad-token' }),
+    (error: unknown) => error instanceof EscrowError && error.status === 400,
+  )
+  await assert.rejects(
+    () => checkEscrowTrustline({} as Env, { address: Keypair.random().publicKey() }),
+    (error: unknown) => error instanceof EscrowError && error.status === 503,
+  )
+})
+
+test('formats token units without trailing zeros', () => {
+  assert.equal(formatStroops('250000000'), '25')
+  assert.equal(formatStroops(12_500_000n), '1.25')
+  assert.equal(formatStroops('1'), '0.0000001')
+  assert.equal(formatStroops('0'), '0')
 })
 
 test('hashes a completion note to a 32-byte lowercase hex digest', async () => {
@@ -92,6 +141,14 @@ test('escrow calls reject bad input before any network request', async () => {
   )
   await assert.rejects(
     () => createEscrowTask(env, { worker: Keypair.random().publicKey(), stroops: '0' }),
+    (error: unknown) => error instanceof EscrowError && error.status === 400,
+  )
+  await assert.rejects(
+    () => createEscrowTask(env, { worker: Keypair.random().publicKey(), stroops: '10000000', owner: 'bad-owner' }),
+    (error: unknown) => error instanceof EscrowError && error.status === 400,
+  )
+  await assert.rejects(
+    () => createEscrowTask(env, { bounty: true, stroops: '10000000', token: 'bad-token' }),
     (error: unknown) => error instanceof EscrowError && error.status === 400,
   )
   await assert.rejects(

@@ -58,14 +58,24 @@ export function sanitizeReward(
 ): TaskReward | null {
   const workerAddress = typeof raw.workerAddress === 'string' ? raw.workerAddress : ''
   const amountUsdc = typeof raw.amountUsdc === 'string' ? raw.amountUsdc : ''
+  const tokenAddress = typeof raw.tokenAddress === 'string' ? raw.tokenAddress : ''
   const escrowTaskId = typeof raw.escrowTaskId === 'string' ? raw.escrowTaskId : ''
   const contractId = typeof raw.contractId === 'string' ? raw.contractId : ''
+  const ownerAddress = typeof raw.ownerAddress === 'string' ? raw.ownerAddress : ''
+  const openBounty = raw.openBounty === true
+  const claimDeadline = typeof raw.claimDeadline === 'number' && Number.isFinite(raw.claimDeadline) && raw.claimDeadline >= 0
+    ? Math.floor(raw.claimDeadline)
+    : undefined
   const status = typeof raw.status === 'string' && ESCROW_STATUSES.includes(raw.status as RewardStatus)
     ? raw.status as RewardStatus
     : null
+  const workerValid = STELLAR_PAYOUT_ADDRESS.test(workerAddress)
+  const tokenValid = tokenAddress === '' || STELLAR_CONTRACT_ADDRESS.test(tokenAddress)
+  const ownerValid = ownerAddress === '' || STELLAR_PAYOUT_ADDRESS.test(ownerAddress)
 
   if (
-    STELLAR_PAYOUT_ADDRESS.test(workerAddress) && /^\d+(?:\.\d{1,7})?$/.test(amountUsdc)
+    (workerValid || openBounty) && tokenValid && ownerValid
+    && /^\d+(?:\.\d{1,7})?$/.test(amountUsdc)
     && /^\d{1,20}$/.test(escrowTaskId) && STELLAR_CONTRACT_ADDRESS.test(contractId) && status
   ) {
     const proofHash = typeof raw.proofHash === 'string' && HEX32.test(raw.proofHash) ? raw.proofHash : undefined
@@ -74,12 +84,16 @@ export function sanitizeReward(
     const refundTransactionHash = typeof raw.refundTransactionHash === 'string' && HEX32.test(raw.refundTransactionHash) ? raw.refundTransactionHash : undefined
     const updatedAt = typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : undefined
     return {
-      recipient,
-      workerAddress,
+      recipient: openBounty && !workerValid ? recipient : (recipient || ''),
+      ...(workerValid ? { workerAddress } : {}),
       amountUsdc,
+      ...(tokenAddress ? { tokenAddress } : {}),
       escrowTaskId,
       contractId,
       status,
+      ...(openBounty ? { openBounty: true } : {}),
+      ...(ownerAddress ? { ownerAddress } : {}),
+      ...(claimDeadline ? { claimDeadline } : {}),
       transactionHash,
       ...(proofHash ? { proofHash } : {}),
       ...(proofTransactionHash ? { proofTransactionHash } : {}),
@@ -404,7 +418,8 @@ export function clampSharedBuild(value: unknown, id: string, preserveTaskIds = f
       const transactionHash = rewardRaw && typeof rewardRaw.transactionHash === 'string'
         ? rewardRaw.transactionHash.toLowerCase()
         : ''
-      const reward = rewardRaw && /^NQ[0-9A-Z]{34}$/.test(recipient) && /^[0-9a-f]{64}$/.test(transactionHash)
+      const openBounty = rewardRaw?.openBounty === true
+      const reward = rewardRaw && (/^NQ[0-9A-Z]{34}$/.test(recipient) || openBounty) && /^[0-9a-f]{64}$/.test(transactionHash)
         && typeof rewardRaw.createdAt === 'number' && Number.isFinite(rewardRaw.createdAt)
         ? sanitizeReward(rewardRaw, recipient, transactionHash, rewardRaw.createdAt)
         : null

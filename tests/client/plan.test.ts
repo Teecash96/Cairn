@@ -7,6 +7,7 @@ import {
   importPlanBackup,
   listPlans,
   materializeBuildPlan,
+  publicTrackOf,
   savePlan,
   syncTaskJournal,
   type BuildPlan,
@@ -409,6 +410,27 @@ test('records task transitions in the private build journal without duplicates',
 
   assert.deepEqual(plan.execution.journal.map((entry) => entry.kind), ['task_started', 'task_completed'])
   assert.deepEqual(plan.execution.journal.map((entry) => entry.createdAt), [1000, 3000])
+})
+
+test('keeps open bounty rewards without a Nimiq recipient', () => {
+  const old = {
+    mvpScope: [], risks: [], acceptanceTests: [], nextAction: '',
+    milestones: [{
+      id: 'm1', title: 'Foundation', outcome: 'Core path works',
+      tasks: [{
+        id: 't1', text: 'Fund the open bounty', status: 'todo', priority: 'medium', labels: [], notes: '', dependsOn: [],
+        reward: {
+          recipient: '', amountUsdc: '3', escrowTaskId: '5', contractId: `C${'A'.repeat(55)}`,
+          status: 'funded', openBounty: true, transactionHash: 'ab'.repeat(32), createdAt: 200,
+        },
+      }],
+    }],
+  } as BuildPlan
+  const next = publicTrackOf(old)
+  const reward = next.milestones[0]?.tasks[0]?.reward
+  assert.equal(reward?.openBounty, true)
+  assert.equal(reward?.recipient, '')
+  assert.equal(reward?.amountUsdc, '3')
 })
 
 test('keeps check-ins and validation experiments in portable backups', () => {

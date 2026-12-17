@@ -24,7 +24,7 @@ key. Task rewards are paid in USDC to the teammate's Stellar address.
 | Validate | Define a hypothesis, smallest test, target, result, and decision | Keep product evidence beside the plan |
 | Replan | Choose Replan from progress | Propose a small adjustment from current progress and evidence |
 | Approve | Review a teammate's completion proof | Approve the task or return it with a reason |
-| Reward | Fund a USDC reward for an assigned task | Hold the USDC in a Stellar escrow contract, record the proof hash on-chain, and release it to the teammate's Stellar address on approval (legacy NIM rewards remain visible as history) |
+| Reward | Fund a reward for an assigned task or an open bounty | Hold the token in a Stellar escrow contract, record the proof hash and claim deadline on-chain, and release it to the teammate's Stellar address on approval or deadline claim. Owners can sign approvals and refunds with Freighter and share a public proof receipt (legacy NIM rewards remain visible as history) |
 | Release | Open Release mode | Check readiness and prepare a reusable launch pack |
 
 ## Today workspace
@@ -105,7 +105,7 @@ The team workflow is:
 3. The teammate filters My Tasks and submits completion proof.
 4. The owner approves the work or returns it with a reason.
 5. Cairn records the authenticated wallet and server time for each protected action.
-6. The owner can fund a USDC reward on an assigned open task before approval. The Worker records the SHA-256 proof hash when the assignee submits work, and on owner approval the escrow contract releases the USDC to the Stellar address recorded for that teammate. Legacy direct NIM rewards from the original build remain visible as history.
+6. The owner can fund a reward on an assigned open task or as an open bounty before approval. The Worker records the SHA-256 proof hash and a 14-day claim deadline when the assignee submits work, and on owner approval the escrow contract releases the token to the Stellar address recorded for that teammate. If the owner does not approve before the deadline, the recorded worker can claim the reward. Any Editor can claim an open bounty and add their Stellar address. With Freighter connected, the owner signs approvals and refunds; otherwise the Cairn operator signs as fallback. Released rewards have a public `/proof/<teamId>/<taskId>` receipt. Legacy direct NIM rewards from the original build remain visible as history.
 
 For the complete team contract, see
 [wallet-native teammate accountability](wallet-native-accountability.md).
@@ -134,7 +134,9 @@ shares it.
 | Private notes, priorities, and dependencies | The user's device | Never included in public shares or team snapshots |
 | Team membership, assignments, reviews, reward proofs, and escrow task IDs | Cairn's server | The owner creates and uses a protected team workspace |
 | Wallet address | Cairn's server during a signed session | The user connects and signs, or joins a protected team |
-| Stellar worker address, USDC reward amount, and proof hash | Cairn's server and the Stellar testnet RPC | The owner funds a reward, or the Worker records a proof or approval |
+| Stellar worker address, owner address, reward token, amount, proof hash, and claim deadline | Cairn's server and the Stellar testnet RPC | The owner funds a reward, or the Worker records a proof, approval, refund, or claim |
+| Connected Freighter Stellar address | Cairn's server and the Freighter wallet | The owner connects Freighter to own a task and sign approvals or refunds. Cairn never sees the Stellar secret key |
+| Released proof receipt data | The public `/proof/<teamId>/<taskId>` page | A reward is released. It shows team name, milestone and task text, amount, worker Stellar address, proof hash, escrow task ID, and transaction hashes. The completion note stays private |
 
 JSON backup includes the private execution data so a builder can move or recover
 a route. Restoring a backup creates a new local route and does not inherit old
@@ -150,5 +152,5 @@ The execution loop is complete when:
 - Replanning preserves completed work and requires review before changes are applied.
 - Private execution records stay out of public shares and protected Track snapshots.
 - A teammate can find an invited route with only the invited wallet and a signature.
-- A funded reward can be released only to the Stellar address recorded for the assigned teammate, and only after the owner approves a submitted proof.
+- A funded reward can be released only to the Stellar address recorded for the worker: on owner approval, or by a deadline claim after proof. It can be refunded only before proof.
 - Release mode produces an editable launch pack from the current route.

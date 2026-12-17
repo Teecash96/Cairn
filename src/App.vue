@@ -26,9 +26,11 @@ import {
   ApiError,
   createTeam,
   generatePlan,
+  getEscrowStatus,
   getSharedPlan,
   getTeam,
   listTeams as discoverTeams,
+  prepareTeamEscrowAction,
   refinePlan,
   removeTeamMember,
   recordTeamReward,
@@ -39,7 +41,7 @@ import {
   updateTeamTask,
   updateTeamTracker,
 } from './lib/api'
-import type { RefineAction, TeamInboxTeam, TeamResult, TeamRole } from './lib/api'
+import type { EscrowStatus, RefineAction, TeamInboxTeam, TeamResult, TeamRole } from './lib/api'
 import { copyText, shareLink } from './lib/clipboard'
 import {
   applyTeamBuild,
@@ -71,6 +73,7 @@ import { createExamplePlan } from './lib/example'
 import { stubGenerate, stubRefinement } from './lib/stub'
 import { forgetTeamRoute, listTeamRoutes, rememberTeamRoute, type TeamRoute } from './lib/team-library'
 import { buildWalletInbox } from './lib/inbox'
+import { connectStellarWallet, signStellarTransaction } from './lib/stellar'
 
 type View = 'new' | 'workspace' | 'library'
 type Tone = 'info' | 'success' | 'error'
@@ -127,13 +130,25 @@ const teamSyncing = ref(false)
 const teamSaveState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
 let pendingTeamBuild: Plan['build'] | null = null
 const rewardRecipient = ref<string | null>(null)
+const rewardBounty = ref(false)
 const rewardBusy = ref(false)
 const rewardStatus = ref('')
 const rewardError = ref<string | null>(null)
+const stellarAddress = ref<string | null>(null)
+const escrowStatus = ref<EscrowStatus | null>(null)
 let teamSyncTimer: ReturnType<typeof setTimeout> | undefined
 
 const walletInbox = computed(() => buildWalletInbox(plans.value, walletTeams.value, session.address.value))
 const rewardPlan = computed(() => current.value ?? teamPlan.value)
+const rewardTasks = computed(() => {
+  const plan = rewardPlan.value
+  if (!plan || rewardRecipient.value === null) return []
+  const tasks = plan.build.milestones.flatMap((milestone) => milestone.tasks)
+  return tasks
+    .filter((task) => task.status !== 'done' && task.approvalStatus !== 'approved' && !task.reward
+      && (rewardBounty.value ? !task.assignee : task.assignee === rewardRecipient.value))
+    .map((task) => ({ id: task.id, text: task.text }))
+})
 
 /** `vite dev` without `VITE_API_BASE` has no Worker behind its `/api` paths. */
 const localPreview = import.meta.env.DEV && !import.meta.env.VITE_API_BASE
@@ -516,8 +531,29 @@ const ownerTeamPanel = computed<TeamPanelState | undefined>(() => {
     inviteUrl: loaded?.inviteUrl ?? '',
     loading: teamLoading.value,
     error: teamError.value,
+    stellarAddress: stellarAddress.value,
+    escrowStatus: escrowStatus.value,
   }
 })
+
+async function refreshEscrowStatus(): Promise<void> {
+  if (localPreview || !session.address.value) return
+  try {
+    escrowStatus.value = await getEscrowStatus()
+  } catch {
+    /* The balance warning is optional; funding returns a clear error if needed. */
+  }
+}
+
+async function connectStellar(): Promise<void> {
+  try {
+    stellarAddress.value = await connectStellarWallet()
+    notify('Stellar wallet connected', 'success')
+    await refreshEscrowStatus()
+  } catch (error) {
+    notify(messageOf(error), 'error')
+  }
+}
 
 async function openTeamPanel(): Promise<void> {
   const plan = current.value
@@ -540,6 +576,7 @@ async function openTeamPanel(): Promise<void> {
       applyTeamBuild(current.value, teamResult.value.build)
       flush()
     }
+    void refreshEscrowStatus()
   } catch (error) {
     teamError.value = messageOf(error)
     notify(teamError.value, 'error')
@@ -648,35 +685,66 @@ function openTeamReward(address: string): void {
     return
   }
   rewardRecipient.value = address
+  rewardBounty.value = false
   rewardError.value = null
   rewardStatus.value = ''
+  void refreshEscrowStatus()
+}
+
+function openOpenBounty(): void {
+  const plan = rewardPlan.value
+  if (!plan) return
+  const available = plan.build.milestones.flatMap((milestone) => milestone.tasks)
+    .some((task) => task.status !== 'done' && task.approvalStatus !== 'approved' && !task.assignee && !task.reward)
+  if (!available) {
+    notify('Add an unassigned open task first.', 'info')
+    return
+  }
+  rewardRecipient.value = ''
+  rewardBounty.value = true
+  rewardError.value = null
+  rewardStatus.value = ''
+  void refreshEscrowStatus()
 }
 
 function closeTeamReward(): void {
   if (rewardBusy.value) return
   rewardRecipient.value = null
+  rewardBounty.value = false
   rewardError.value = null
   rewardStatus.value = ''
 }
 
-async function sendTeamReward(value: { taskId: string; amountUsdc: string; workerAddress: string }): Promise<void> {
+async function sendTeamReward(value: {
+  taskId: string
+  amountUsdc: string
+  workerAddress: string
+  ownerAddress: string
+  tokenAddress: string
+  bounty: boolean
+}): Promise<void> {
   const teamId = activeOwnerTeamId()
   const recipient = rewardRecipient.value
   const plan = rewardPlan.value
   const state = teamResult.value
-  if (!teamId || !recipient || !plan || !state || rewardBusy.value) return
+  const bounty = value.bounty || rewardBounty.value
+  if (!teamId || recipient === null || !plan || !state || rewardBusy.value) return
   const task = plan.build.milestones.flatMap((milestone) => milestone.tasks).find((item) => item.id === value.taskId)
-  if (!task || task.status === 'done' || task.approvalStatus === 'approved' || task.assignee !== recipient || task.reward) return
+  const taskValid = task && task.status !== 'done' && task.approvalStatus !== 'approved' && !task.reward
+    && (bounty ? !task.assignee : task.assignee === recipient)
+  if (!taskValid) return
 
   rewardBusy.value = true
   rewardError.value = null
-  rewardStatus.value = 'Funding the USDC escrow task on Stellar…'
+  rewardStatus.value = bounty ? 'Funding the open bounty escrow on Stellar…' : 'Funding the USDC escrow task on Stellar…'
   try {
     if (!(await requireAuth())) throw new Error(session.lastError.value ?? 'Connect your wallet to fund the reward.')
     const result = await recordTeamReward(teamId, {
       taskId: task.id,
-      recipient,
-      workerAddress: value.workerAddress,
+      recipient: bounty ? '' : recipient,
+      ...(bounty ? { bounty: true } : { workerAddress: value.workerAddress }),
+      ...(!bounty && value.ownerAddress ? { ownerAddress: value.ownerAddress } : {}),
+      ...(value.tokenAddress ? { tokenAddress: value.tokenAddress } : {}),
       amountUsdc: value.amountUsdc,
       revision: state.revision,
     })
@@ -689,15 +757,20 @@ async function sendTeamReward(value: { taskId: string; amountUsdc: string; worke
       applyTeamBuild(current.value, result.build)
       flush()
     }
-    rewardStatus.value = 'USDC is in escrow. The worker submits proof, then your approval releases the reward.'
-    notify('Escrow reward funded on Stellar', 'success')
+    rewardStatus.value = bounty
+      ? 'The bounty is in escrow. Any Editor can claim it and submit proof.'
+      : 'USDC is in escrow. The worker submits proof, then your approval releases the reward.'
+    notify(bounty ? 'Open bounty funded on Stellar' : 'Escrow reward funded on Stellar', 'success')
+    await refreshEscrowStatus()
     await new Promise((resolve) => setTimeout(resolve, 900))
     rewardRecipient.value = null
+    rewardBounty.value = false
   } catch (error) {
     if (error instanceof ApiError && error.code === 'conflict') {
       try { teamResult.value = await getTeam(teamId) } catch { /* keep the error visible */ }
     }
     rewardError.value = messageOf(error)
+    await refreshEscrowStatus()
   } finally {
     rewardBusy.value = false
   }
@@ -784,7 +857,7 @@ function retryTeamSave(): void {
 
 async function teamTaskAction(
   taskId: string,
-  operation: 'assign' | 'submit' | 'approve' | 'return' | 'refund',
+  operation: 'assign' | 'submit' | 'approve' | 'return' | 'refund' | 'claim' | 'claim-bounty',
   value?: string,
 ): Promise<void> {
   const state = teamResult.value
@@ -800,10 +873,23 @@ async function teamTaskAction(
   teamSyncing.value = true
   teamSaveState.value = 'saving'
   try {
+    const task = state.build.milestones.flatMap((milestone) => milestone.tasks).find((candidate) => candidate.id === taskId)
+    let signed: { signedXdr: string; preparedHash: string; signedAction: 'approve' | 'cancel' } | undefined
+    if ((operation === 'approve' || operation === 'refund') && task?.reward?.ownerAddress) {
+      const ownerAddress = task.reward.ownerAddress
+      if (!stellarAddress.value || stellarAddress.value !== ownerAddress) {
+        throw new Error('Connect the Stellar wallet that owns this reward before approving or refunding.')
+      }
+      const prepared = await prepareTeamEscrowAction(teamId, taskId, { operation, stellarAddress: ownerAddress })
+      const signedXdr = await signStellarTransaction(prepared.xdr, ownerAddress)
+      signed = { signedXdr, preparedHash: prepared.hash, signedAction: operation === 'refund' ? 'cancel' : 'approve' }
+    }
     const result = await updateTeamTask(teamId, taskId, {
       operation,
       assignee: operation === 'assign' ? value : undefined,
       note: operation === 'submit' || operation === 'return' ? value : undefined,
+      workerAddress: operation === 'claim-bounty' ? value : undefined,
+      ...(signed ?? {}),
     })
     teamResult.value = result
     if (teamPlan.value?.teamId === teamId) {
@@ -815,17 +901,22 @@ async function teamTaskAction(
       flush()
     }
     teamSaveState.value = 'saved'
-    const messages = {
+    const messages: Record<typeof operation, string> = {
       assign: 'Task assignment saved',
       submit: 'Work submitted for approval',
       approve: 'Work approved. Any escrowed reward was released.',
       return: 'Task returned with feedback',
       refund: 'Escrow reward refunded.',
+      claim: 'Reward claimed after the deadline.',
+      'claim-bounty': 'Bounty claimed. Submit proof when the work is ready.',
     }
     notify(messages[operation], 'success')
+    if (operation === 'claim-bounty' || operation === 'claim' || operation === 'refund' || operation === 'approve') {
+      void refreshEscrowStatus()
+    }
   } catch (error) {
     teamSaveState.value = 'error'
-    teamError.value = error instanceof ApiError && error.code === 'conflict' && operation !== 'refund'
+    teamError.value = error instanceof ApiError && error.code === 'conflict' && (operation === 'assign' || operation === 'submit' || operation === 'return')
       ? 'The team tracker changed. Reopen it, then try again.'
       : messageOf(error)
     notify(teamError.value, 'error')
@@ -1204,6 +1295,8 @@ function ownIt(): void {
       @team-remove="removeOwnerMember"
       @team-copy="copyTeamInvite"
       @team-reward="openTeamReward"
+      @team-reward-open="openOpenBounty"
+      @team-connect-stellar="connectStellar"
       @team-delete="deleteOwnerTeam"
       @team-task="teamTaskAction"
       @team-retry="retryTeamSave"
@@ -1285,9 +1378,12 @@ function ownIt(): void {
   />
 
   <RewardSheet
-    v-if="rewardRecipient && rewardPlan"
+    v-if="rewardPlan && rewardRecipient !== null"
     :recipient="rewardRecipient"
-    :tasks="rewardPlan.build.milestones.flatMap((milestone) => milestone.tasks).filter((task) => task.status !== 'done' && task.approvalStatus !== 'approved' && task.assignee === rewardRecipient && !task.reward).map((task) => ({ id: task.id, text: task.text }))"
+    :bounty="rewardBounty"
+    :tasks="rewardTasks"
+    :escrow-status="escrowStatus"
+    :stellar-address="stellarAddress"
     :busy="rewardBusy"
     :status="rewardStatus"
     :error="rewardError"

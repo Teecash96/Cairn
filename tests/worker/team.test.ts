@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import worker from '../../worker/index.ts'
-import { addMember, createTeam, deleteTeam, getTeam, listTeams, recordReward, removeMember, TeamCoordinator, TeamError, updateMember, updateTeamTask, updateTracker } from '../../worker/team.ts'
+import { addMember, createTeam, deleteTeam, getReceiptTeam, getTeam, listTeams, recordReward, removeMember, TeamCoordinator, TeamError, updateMember, updateTeamTask, updateTracker } from '../../worker/team.ts'
 import { Keypair } from '@stellar/stellar-sdk'
 import { addressFromPublicKey } from '../../worker/http.ts'
 import type { Env, TeamRecord } from '../../worker/types.ts'
@@ -451,6 +451,22 @@ test('owner can refund a funded escrow reward before proof, and not after proof'
   )
 })
 
+test('trustline check route requires a session and a valid Stellar address', async () => {
+  const kv = new MemoryKV()
+  const testEnv = env(kv)
+  const noAuth = await worker.fetch(new Request('https://cairn.example/api/escrow/trustline?address=' + STELLAR_WORKER), testEnv)
+  assert.equal(noAuth.status, 401)
+
+  const sessionToken = 'sessiontoken'.repeat(4)
+  const now = Date.now()
+  await kv.put(`auth:session:${sessionToken}`, JSON.stringify({ address: address(40), createdAt: now, expiresAt: now + 60_000 }))
+  const badAddress = await worker.fetch(new Request('https://cairn.example/api/escrow/trustline?address=bad', {
+    headers: { authorization: `Bearer ${sessionToken}` },
+  }), testEnv)
+  assert.equal(badAddress.status, 400)
+  assert.equal((await badAddress.json() as { error: string }).error, 'invalid_request')
+})
+
 test('funding a reward fails cleanly when the Stellar escrow is not configured', async () => {
   const kv = new MemoryKV()
   const testEnv = env(kv)
@@ -480,6 +496,95 @@ test('funding a reward fails cleanly when the Stellar escrow is not configured',
   assert.equal((await response.json() as { error: string }).error, 'escrow_failed')
   const team = await getTeam(testEnv, created.teamId, owner, 'https://cairn.example')
   assert.equal(team.build.milestones[0]!.tasks[0]!.reward, undefined)
+})
+
+test('funds an open bounty, lets an Editor claim it, and releases it after the claim deadline', async () => {
+  const kv = new MemoryKV()
+  const testEnv = env(kv)
+  const owner = address(30)
+  const editor = address(31)
+  const created = await createTeam(testEnv, owner, {
+    planId: 'bounty-plan', name: 'Bounty team', build: build(),
+  }, 'https://cairn.example')
+  const joined = await addMember(testEnv, created.teamId, owner, editor, 'editor', 'https://cairn.example')
+  const taskId = joined.build.milestones[0]!.tasks[0]!.id
+  const ownerStellar = Keypair.random().publicKey()
+  const workerStellar = Keypair.random().publicKey()
+  const token = Keypair.random().publicKey().replace(/^G/, 'C')
+  const funded = await recordReward(testEnv, created.teamId, owner, {
+    taskId, recipient: '', workerAddress: '', amountUsdc: '3', tokenAddress: token, ownerAddress: ownerStellar,
+    bounty: true, escrowTaskId: '7', contractId: STELLAR_CONTRACT, transactionHash: 'ab'.repeat(32), revision: joined.revision,
+  }, 'https://cairn.example')
+  const reward = funded.build.milestones[0]!.tasks[0]!.reward
+  assert.equal(reward?.openBounty, true)
+  assert.equal(reward?.workerAddress, undefined)
+  assert.equal(reward?.recipient, '')
+  assert.equal(reward?.tokenAddress, token)
+  assert.equal(reward?.ownerAddress, ownerStellar)
+
+  // The owner cannot claim the bounty; only an Editor can.
+  await assert.rejects(
+    () => updateTeamTask(testEnv, created.teamId, owner, taskId, 'claim-bounty', { workerAddress: workerStellar }, 'https://cairn.example'),
+    (error: unknown) => error instanceof TeamError && error.code === 'forbidden',
+  )
+  const claimed = await updateTeamTask(testEnv, created.teamId, editor, taskId, 'claim-bounty', { workerAddress: workerStellar }, 'https://cairn.example')
+  const claimedTask = claimed.build.milestones[0]!.tasks[0]!
+  assert.equal(claimedTask.assignee, editor)
+  assert.equal(claimedTask.reward?.workerAddress, workerStellar)
+  assert.equal(claimedTask.reward?.recipient, editor)
+  assert.equal(claimedTask.reward?.openBounty, undefined)
+
+  const submitted = await updateTeamTask(testEnv, created.teamId, editor, taskId, 'submit', {
+    note: 'Proof: https://example.com/bounty',
+    escrow: { status: 'proof_submitted', proofHash: 'cd'.repeat(32), transactionHash: 'ef'.repeat(32), claimDeadline: 1 },
+  }, 'https://cairn.example')
+  assert.equal(submitted.build.milestones[0]!.tasks[0]!.reward?.claimDeadline, 1)
+
+  const released = await updateTeamTask(testEnv, created.teamId, editor, taskId, 'claim', {
+    escrow: { status: 'released', transactionHash: '12'.repeat(32), claimed: true },
+  }, 'https://cairn.example')
+  const releasedTask = released.build.milestones[0]!.tasks[0]!
+  assert.equal(releasedTask.status, 'done')
+  assert.equal(releasedTask.approvalStatus, 'approved')
+  assert.equal(releasedTask.reward?.status, 'released')
+  assert.equal(releasedTask.reward?.releaseTransactionHash, '12'.repeat(32))
+
+  const receipt = await getReceiptTeam(testEnv, created.teamId, taskId, 'https://cairn.example')
+  assert.equal(receipt.name, 'Bounty team')
+  const response = await worker.fetch(new Request(`https://cairn.example/api/proof/${created.teamId}/${taskId}`), testEnv)
+  assert.equal(response.status, 200)
+  const body = await response.json() as { verified: boolean; amountUsdc: string; workerAddress: string; proofHash: string; releaseTransactionHash: string }
+  assert.equal(body.amountUsdc, '3')
+  assert.equal(body.workerAddress, workerStellar)
+  assert.equal(body.proofHash, 'cd'.repeat(32))
+  assert.equal(body.releaseTransactionHash, '12'.repeat(32))
+  assert.equal(body.verified, false)
+})
+
+test('rejects a deadline claim before the deadline and hides unreleased receipts', async () => {
+  const testEnv = env(new MemoryKV())
+  const owner = address(32)
+  const member = address(33)
+  const created = await createTeam(testEnv, owner, {
+    planId: 'deadline-plan', name: 'Deadline team', build: build(),
+  }, 'https://cairn.example')
+  const joined = await addMember(testEnv, created.teamId, owner, member, 'editor', 'https://cairn.example')
+  const taskId = joined.build.milestones[0]!.tasks[0]!.id
+  const assigned = await updateTeamTask(testEnv, created.teamId, owner, taskId, 'assign', { assignee: member }, 'https://cairn.example')
+  await recordReward(testEnv, created.teamId, owner, {
+    taskId, recipient: member, workerAddress: STELLAR_WORKER, amountUsdc: '2',
+    escrowTaskId: '9', contractId: STELLAR_CONTRACT, transactionHash: '34'.repeat(32), revision: assigned.revision,
+  }, 'https://cairn.example')
+  await assert.rejects(
+    () => getReceiptTeam(testEnv, created.teamId, taskId, 'https://cairn.example'),
+    (error: unknown) => error instanceof TeamError && error.code === 'not_found',
+  )
+  await assert.rejects(
+    () => updateTeamTask(testEnv, created.teamId, owner, taskId, 'claim', {
+      escrow: { status: 'released', transactionHash: '56'.repeat(32), claimed: true },
+    }, 'https://cairn.example'),
+    (error: unknown) => error instanceof TeamError && error.code === 'conflict',
+  )
 })
 
 test('assigns work only to Editors who can submit it', async () => {

@@ -99,6 +99,42 @@ test('shared snapshots retain public tracker fields and strip private fields', (
   assert.equal('dependsOn' in (sharedTask ?? {}), false)
 })
 
+test('shared snapshots keep escrow fields including open bounties and claim deadlines', () => {
+  const taskReward = {
+    recipient: '',
+    amountUsdc: '4',
+    tokenAddress: 'CAXJIGGVNQRUDNEBWL5PRYENFCGLXSDS4GSS7KU36K7R6RQGBJVCRYQF',
+    escrowTaskId: '12',
+    contractId: 'CBN3M5LL3KOMMT7KQQW5MYJYET5YIKPAFSUV5KEVKEQJ2GX3FLW3YG6X',
+    status: 'proof_submitted',
+    openBounty: true,
+    ownerAddress: 'GDHFWUPWACXCOCVF4JKCEUKKWDSWRLFLCG4OTOWRF2R5PAMSCWZ32NLJ',
+    claimDeadline: 1_800_000_000,
+    proofHash: 'ab'.repeat(32),
+    proofTransactionHash: 'cd'.repeat(32),
+    transactionHash: 'ef'.repeat(32),
+    createdAt: 100,
+  }
+  const result = clampPlan({
+    input: { idea: 'A useful idea described in enough detail for Cairn.' },
+    prd: { summary: 'A summary' },
+    flow: [],
+    build: {
+      milestones: [{
+        title: 'Foundation', outcome: 'Core path works',
+        tasks: [{ text: 'Open bounty task', status: 'todo', labels: [], reward: taskReward }],
+      }],
+    },
+  }, 'share-bounty', 100)
+  assert.ok(!('message' in result))
+  if ('message' in result) return
+  const reward = result.build.milestones[0]?.tasks[0]?.reward
+  assert.equal(reward?.openBounty, true)
+  assert.equal(reward?.claimDeadline, 1_800_000_000)
+  assert.equal(reward?.tokenAddress, taskReward.tokenAddress)
+  assert.equal(reward?.ownerAddress, taskReward.ownerAddress)
+})
+
 test('shared snapshots keep owner added milestones within the public cap', () => {
   const result = clampPlan({
     input: { idea: 'A useful idea described in enough detail for Cairn.' },
