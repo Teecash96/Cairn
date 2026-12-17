@@ -85,6 +85,10 @@ export interface UsageSummary {
   teamActions: number
   rewardsConfirmed: number
   rewardedLuna: number
+  escrowRewardsFunded: number
+  escrowProofsSubmitted: number
+  escrowRewardsReleased: number
+  escrowUsdcReleased: string
   sources: Array<{ source: string; wallets: number }>
 }
 
@@ -132,6 +136,46 @@ export interface TeamResult {
   updatedAt: number
   inviteUrl: string
   activity: TeamActivity[]
+}
+
+export interface EscrowStatus {
+  configured: true
+  network: string
+  contractId: string
+  operator: string
+  token: string
+  balanceStroops: string
+  balanceUsdc: string
+  low: boolean
+  minBalanceUsdc: string
+}
+
+export interface EscrowTrustline {
+  address: string
+  token: string
+  trusted: boolean
+}
+
+export interface ProofReceipt {
+  teamId: string
+  teamName: string
+  taskId: string
+  taskText: string
+  milestoneTitle: string
+  amountUsdc: string
+  tokenAddress: string
+  contractId: string
+  escrowTaskId: string
+  workerAddress: string
+  ownerAddress?: string
+  proofHash: string
+  proofTransactionHash: string
+  releaseTransactionHash: string
+  claimDeadline?: number
+  releasedAt?: number
+  verified: boolean
+  onChainStatus: string
+  explorerBase: string
 }
 
 export type RefineAction =
@@ -456,13 +500,18 @@ export function removeTeamMember(teamId: string, address: string): Promise<TeamR
 }
 
 export function updateTeamTask(teamId: string, taskId: string, body: {
-  operation: 'assign' | 'submit' | 'approve' | 'return' | 'refund'
+  operation: 'assign' | 'submit' | 'approve' | 'return' | 'refund' | 'claim' | 'claim-bounty'
   assignee?: string
   note?: string
+  workerAddress?: string
+  signedXdr?: string
+  preparedHash?: string
+  signedAction?: 'approve' | 'cancel'
 }): Promise<TeamResult> {
   return request<TeamResult>(`/team/${encodeURIComponent(teamId)}/tasks/${encodeURIComponent(taskId)}`, {
     method: 'PATCH',
     body: JSON.stringify(body),
+    timeoutMs: TIMEOUT_MS.team,
     auth: true,
   })
 }
@@ -484,8 +533,11 @@ export function updateTeamTracker(
 export function recordTeamReward(teamId: string, body: {
   taskId: string
   recipient: string
-  workerAddress: string
+  workerAddress?: string
   amountUsdc: string
+  tokenAddress?: string
+  ownerAddress?: string
+  bounty?: boolean
   revision: number
 }): Promise<TeamResult> {
   return request<TeamResult>(`/team/${encodeURIComponent(teamId)}/rewards`, {
@@ -498,4 +550,34 @@ export function recordTeamReward(teamId: string, body: {
 
 export function deleteTeamWorkspace(teamId: string): Promise<{ deleted: true }> {
   return request<{ deleted: true }>(`/team/${encodeURIComponent(teamId)}`, { method: 'DELETE', auth: true })
+}
+
+/** Read Cairn's escrow operator balance so the app can warn before funding fails. */
+export function getEscrowStatus(): Promise<EscrowStatus> {
+  return request<EscrowStatus>('/escrow/status', { auth: true })
+}
+
+/** Check whether a Stellar wallet has a trustline for the reward token before funding. */
+export function checkEscrowTrustline(address: string, token?: string): Promise<EscrowTrustline> {
+  const params = new URLSearchParams({ address })
+  if (token) params.set('token', token)
+  return request<EscrowTrustline>(`/escrow/trustline?${params.toString()}`, { auth: true })
+}
+
+/** Prepare an approval or refund transaction for the user's own Stellar wallet to sign. */
+export function prepareTeamEscrowAction(teamId: string, taskId: string, body: {
+  operation: 'approve' | 'refund'
+  stellarAddress: string
+}): Promise<{ xdr: string; hash: string }> {
+  return request<{ xdr: string; hash: string }>(`/team/${encodeURIComponent(teamId)}/tasks/${encodeURIComponent(taskId)}/prepare`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    timeoutMs: TIMEOUT_MS.team,
+    auth: true,
+  })
+}
+
+/** Public proof receipt for a released escrow reward. */
+export function getProofReceipt(teamId: string, taskId: string): Promise<ProofReceipt> {
+  return request<ProofReceipt>(`/proof/${encodeURIComponent(teamId)}/${encodeURIComponent(taskId)}`)
 }

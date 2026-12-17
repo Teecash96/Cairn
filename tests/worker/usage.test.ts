@@ -42,11 +42,11 @@ function ledger(storage = new MemoryStorage()): { storage: MemoryStorage; object
   return { storage, object: new UsageLedger(state) }
 }
 
-async function record(object: UsageLedger, address: string, event: string, at: number, source?: string, rewardedLuna?: number): Promise<void> {
+async function record(object: UsageLedger, address: string, event: string, at: number, source?: string, rewardedLuna?: number, escrowUsdc?: number): Promise<void> {
   const response = await object.fetch(new Request('https://usage.internal/record', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ address, event, at, source, rewardedLuna }),
+    body: JSON.stringify({ address, event, at, source, rewardedLuna, escrowUsdc }),
   }))
   assert.equal(response.status, 200)
 }
@@ -64,6 +64,9 @@ test('counts distinct, activated, repeat, action, source, and reward evidence', 
   await record(object, 'wallet-b', 'team_created', now)
   await record(object, 'wallet-b', 'task_assigned', now)
   await record(object, 'wallet-b', 'reward_confirmed', now, undefined, 125_000)
+  await record(object, 'wallet-b', 'escrow_reward_funded', now, undefined, undefined, 25_000_000)
+  await record(object, 'wallet-b', 'escrow_proof_submitted', now)
+  await record(object, 'wallet-b', 'escrow_reward_released', now, undefined, undefined, 12_500_000)
 
   const response = await object.fetch(new Request('https://usage.internal/summary'))
   const summary = await response.json() as Record<string, unknown>
@@ -78,6 +81,10 @@ test('counts distinct, activated, repeat, action, source, and reward evidence', 
   assert.equal(summary.teamActions, 1)
   assert.equal(summary.rewardsConfirmed, 1)
   assert.equal(summary.rewardedLuna, 125_000)
+  assert.equal(summary.escrowRewardsFunded, 1)
+  assert.equal(summary.escrowProofsSubmitted, 1)
+  assert.equal(summary.escrowRewardsReleased, 1)
+  assert.equal(summary.escrowUsdcReleased, '1.25')
   assert.deepEqual(summary.sources, [{ source: 'x-launch', wallets: 3 }])
   assert.equal(JSON.stringify(summary).includes('wallet-a'), false)
 })

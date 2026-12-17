@@ -167,7 +167,13 @@ export function buildWalletInbox(
           inbox.approvals.push({ ...common, label: 'Review completion proof' })
         }
 
-        if (team.role === 'owner' && task.assignee && !task.reward && task.status !== 'done' && task.approvalStatus !== 'approved') {
+        if (team.role === 'editor' && task.reward?.openBounty && task.reward.status === 'funded' && !task.assignee && task.status !== 'done') {
+          inbox.myWork.push({ ...common, label: 'Open bounty · claim it' })
+        }
+
+        if (team.role === 'owner' && task.reward?.openBounty && task.reward.status === 'funded') {
+          inbox.rewardsToSend.push({ ...common, label: 'Open bounty · waiting for an Editor' })
+        } else if (team.role === 'owner' && task.assignee && !task.reward && task.status !== 'done' && task.approvalStatus !== 'approved') {
           inbox.rewardsToSend.push({ ...common, label: 'Assigned · fund a reward' })
         }
 

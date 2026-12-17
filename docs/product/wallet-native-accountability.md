@@ -5,8 +5,9 @@
 Cairn teams need no account registration. There are no email addresses,
 usernames, passwords, profiles, or signup forms. A teammate needs only a Nimiq
 wallet address. That address is the person's identity, team permission, task
-assignee, and completion signer. Task rewards pay USDC to a Stellar address the
-owner records for that teammate.
+assignee, and completion signer. Task rewards pay a Stellar token to a Stellar
+address recorded for the worker. An owner can also connect Freighter to own a
+task and sign approvals and refunds with their own Stellar wallet.
 
 The protected team link is only a locator. It grants no access by itself. On
 every protected request, Cairn verifies a short-lived signature from the wallet
@@ -26,13 +27,23 @@ address that the owner added to the team.
 - The owner assigns each task to one Editor wallet.
 - An assignee submits completion proof; the owner approves it or returns it.
 - A signed activity feed records protected changes and server timestamps.
-- The owner can fund a USDC reward on an open task assigned to an Editor.
-- The Worker holds the USDC in a Soroban escrow contract on Stellar testnet
-  through one Stellar service account.
-- When the assignee submits proof, the Worker records the SHA-256 proof hash
-  on-chain. When the owner approves, the contract releases the USDC to the
-  teammate's recorded Stellar address. The operator cannot send escrow funds to
-  any other address.
+- The owner can fund a reward on an open task assigned to an Editor, or as an
+  open bounty on an unassigned task. Any Editor can claim an open bounty and add
+  their Stellar address.
+- The Worker holds the reward in a Soroban escrow contract on Stellar testnet
+  through one Stellar service account (the operator), with optional user
+  ownership through Freighter.
+- When the assignee submits proof, the Worker records the SHA-256 proof hash and
+  a claim deadline on-chain. When the owner approves, the contract releases the
+  token to the worker's recorded Stellar address. After the deadline, anyone can
+  trigger a claim that pays the recorded worker. Before proof, the owner can
+  refund the funder.
+- For user-owned rewards, the owner signs approve and refund transactions in
+  Freighter; the Worker prepares the transaction and verifies the prepared hash
+  before submitting. The operator cannot send escrow funds to any other address.
+- Released rewards have a public `/proof/<teamId>/<taskId>` receipt. The usage
+  dashboard counts escrow rewards funded, proofs submitted, releases, and USDC
+  released.
 - Legacy direct NIM rewards from the original build remain visible as history.
 
 ## Accountability workflow
@@ -80,17 +91,19 @@ the task to **Done** and enables its reward action.
 
 ### 4. Reward integrity
 
-The reward recipient comes from the task assignment and the Stellar address the
-owner records for that teammate, not from an open recipient field. The server
-verifies that:
+For a standard reward, the recipient comes from the task assignment and the
+Stellar address the owner records for that teammate, not from an open recipient
+field. For an open bounty, any Editor in the team can claim the task and records
+their own Stellar address for the reward. The server verifies that:
 
-- the task is assigned to a current member and not yet done or approved;
+- the task is assigned to a current member (or was a funded unassigned bounty claimed by an Editor) and not yet done or approved;
 - the task has no prior reward;
-- the Worker's Stellar call succeeded, so the escrow task exists and the USDC is
+- the Worker's Stellar call succeeded, so the escrow task exists and the token is
   held by the contract;
-- the assigned wallet submitted the completion proof before approval;
-- the owner approved the work; and
-- the contract released the reward once, only to the recorded teammate Stellar
+- the worker submitted the completion proof before approval;
+- the owner approved the work, or the claim deadline passed and the recorded
+  worker triggered a claim; and
+- the contract released the reward once, only to the recorded worker Stellar
   address.
 
 The completed task then shows the assignee, approval, USDC amount, escrow
@@ -102,7 +115,10 @@ proof display.
 The team workspace continues to contain Track fields only. The private PRD,
 flow, Build summary, notes, priorities, and dependency details stay on the
 owner's device. Activity history is stored only for the protected team and is
-available only to authenticated members.
+available only to authenticated members. A public proof receipt is opt-in by
+sharing its link and shows team name, milestone and task text, amount, worker
+Stellar address, proof hash, escrow task ID, and transaction hashes; it never
+shows Nimiq team wallets or the completion note.
 
 ## Acceptance criteria
 
@@ -110,8 +126,9 @@ available only to authenticated members.
 - A verified wallet can see its cross-route work without first creating a plan.
 - The owner can assign each task to one current member.
 - An authenticated member cannot submit another wallet's assigned task.
-- Completion requires owner approval before a funded reward can be released.
+- Completion requires owner approval before a funded reward can be released, unless the claim deadline passes and the recorded worker claims it.
 - The approve action is blocked while the reward is only funded.
+- A user-owned reward can only be approved or cancelled with the owner's Stellar signature.
 - Every team mutation shows which authenticated wallet made it.
 - Escrowed USDC can go only to the Stellar address recorded for the assigned teammate, and each reward is recorded once.
 - Removing a member cannot leave an unowned open task or erase reward proof.

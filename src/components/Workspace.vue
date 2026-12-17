@@ -10,7 +10,7 @@ import TeamPanel from './TeamPanel.vue'
 import VisualPrd from './VisualPrd.vue'
 import { copyText, canDownload, downloadFile, downloadText } from '../lib/clipboard'
 import { buildToText, flowToText, planToMarkdown, prdToText, trackToText } from '../lib/markdown'
-import type { RefineAction, TeamActivity, TeamMember, TeamRole } from '../lib/api'
+import type { EscrowStatus, RefineAction, TeamActivity, TeamMember, TeamRole } from '../lib/api'
 import { exportPlanBackup, relativeTime, slugOf, titleOf, type BuildPlan, type Plan } from '../lib/plan'
 
 export interface TeamContext {
@@ -29,6 +29,8 @@ export interface TeamPanelState {
   inviteUrl: string
   loading: boolean
   error: string | null
+  stellarAddress?: string | null
+  escrowStatus?: EscrowStatus | null
 }
 
 const {
@@ -72,10 +74,12 @@ const emit = defineEmits<{
   'team-remove': [address: string]
   'team-copy': [url: string]
   'team-reward': [address: string]
+  'team-reward-open': []
+  'team-connect-stellar': []
   'team-delete': []
   'track-change': [build: BuildPlan]
   'team-retry': []
-  'team-task': [taskId: string, operation: 'assign' | 'submit' | 'approve' | 'return' | 'refund', value?: string]
+  'team-task': [taskId: string, operation: 'assign' | 'submit' | 'approve' | 'return' | 'refund' | 'claim' | 'claim-bounty', value?: string]
 }>()
 
 type Tab = 'today' | 'plan' | 'flow' | 'build' | 'track' | 'team'
@@ -122,7 +126,7 @@ function compactAddress(address: string): string {
   return address.length > 15 ? `${address.slice(0, 8)}…${address.slice(-5)}` : address
 }
 
-function relayTeamTask(taskId: string, operation: 'assign' | 'submit' | 'approve' | 'return' | 'refund', value?: string): void {
+function relayTeamTask(taskId: string, operation: 'assign' | 'submit' | 'approve' | 'return' | 'refund' | 'claim' | 'claim-bounty', value?: string): void {
   emit('team-task', taskId, operation, value)
 }
 
@@ -137,6 +141,7 @@ const completedTasks = computed(() => plan.build.milestones.flatMap((milestone) 
     rewarded: Boolean(task.reward),
     assignee: task.assignee,
     fundable: Boolean(task.assignee) && !task.reward && task.status !== 'done' && task.approvalStatus !== 'approved',
+    openBounty: !task.assignee && !task.reward && task.status !== 'done' && task.approvalStatus !== 'approved',
   })))
 
 watch(
@@ -424,7 +429,7 @@ function onTabKey(event: KeyboardEvent): void {
           <p class="eyebrow">Secondary workspace</p>
           <h3>Team access</h3>
         </div>
-        <TeamPanel :team-id="teamPanel.teamId" :owner="teamPanel.owner" :role="teamPanel.role" :members="teamPanel.members" :invite-url="teamPanel.inviteUrl" :loading="teamPanel.loading" :error="teamPanel.error" :syncing="teamSyncing" :completed-tasks="completedTasks" @create="emit('team-create')" @add="teamAdd" @update="teamUpdate" @remove="emit('team-remove', $event)" @copy="emit('team-copy', $event)" @reward="emit('team-reward', $event)" @delete="emit('team-delete')" @open-track="openTrackFromTeam" />
+        <TeamPanel :team-id="teamPanel.teamId" :owner="teamPanel.owner" :role="teamPanel.role" :members="teamPanel.members" :invite-url="teamPanel.inviteUrl" :loading="teamPanel.loading" :error="teamPanel.error" :syncing="teamSyncing" :completed-tasks="completedTasks" :stellar-address="teamPanel.stellarAddress" :escrow-status="teamPanel.escrowStatus" @create="emit('team-create')" @add="teamAdd" @update="teamUpdate" @remove="emit('team-remove', $event)" @copy="emit('team-copy', $event)" @reward="emit('team-reward', $event)" @reward-open="emit('team-reward-open')" @connect-stellar="emit('team-connect-stellar')" @delete="emit('team-delete')" @open-track="openTrackFromTeam" />
       </section>
 
       <div v-if="tab !== 'team' && tab !== 'today'" class="context-action">

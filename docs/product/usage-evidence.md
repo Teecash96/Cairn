@@ -19,14 +19,20 @@ list or adding surveillance analytics.
 | Shares created | Successful creation of a revocable public snapshot |
 | Team workspaces | Successful protected team workspace creation |
 | Team participants | Distinct wallets that created or opened a protected team workspace |
-| Team actions | Successful tracker saves, assignments, submissions, approvals, and returns |
+| Team actions | Successful tracker saves, assignments, bounty claims, submissions, approvals, returns, and deadline claims |
 | Rewards confirmed | Legacy direct NIM reward transactions from the original build, verified on the public Nimiq network and recorded once |
-| NIM rewarded | The sum of verified legacy direct NIM reward amounts. Stellar USDC escrow rewards are not counted on this dashboard yet |
+| NIM rewarded | The sum of verified legacy direct NIM reward amounts |
+| Escrow rewards funded | Successful Stellar escrow rewards funded by a team owner, including open bounties |
+| Escrow proofs submitted | Successful proof recordings on a funded escrow reward |
+| Escrow rewards released | Successful escrow reward releases, by owner approval or deadline claim |
+| USDC released | The sum of released escrow reward amounts, reported in whole USDC with up to 7 decimals |
 
 Product events are written only after the action succeeds. A failed generation,
-invalid assignment, rejected proof, or unconfirmed payment does not inflate the
-corresponding total. Counts begin when `UsageLedger` is deployed; the system does
-not invent historical use from old logs.
+invalid assignment, rejected proof, failed escrow call, or unconfirmed payment
+does not inflate the corresponding total. Stellar escrow rewards are counted in
+their own metrics (funded, proofs submitted, released, USDC released) and are not
+mixed with legacy direct NIM rewards. Counts begin when `UsageLedger` is deployed;
+the system does not invent historical use from old logs.
 
 ## How distinct users stay private
 

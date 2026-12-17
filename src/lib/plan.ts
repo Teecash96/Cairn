@@ -92,16 +92,24 @@ export interface Task {
 export type RewardStatus = 'funded' | 'proof_submitted' | 'released' | 'refunded'
 
 export interface TaskReward {
-  /** Nimiq address of the teammate who did the work. */
+  /** Nimiq address of the teammate who did the work. Empty for an open bounty. */
   recipient: string
   /** Stellar address that receives the USDC on approval. */
   workerAddress?: string
   /** USDC reward amount as a decimal string, for example "25". */
   amountUsdc?: string
+  /** Reward token contract. Defaults to the escrow contract's token. */
+  tokenAddress?: string
   /** Task ID in the escrow contract. */
   escrowTaskId?: string
   contractId?: string
   status?: RewardStatus
+  /** True while the task is an open bounty with no worker yet. */
+  openBounty?: boolean
+  /** Stellar wallet that signs approval and refund. */
+  ownerAddress?: string
+  /** Unix seconds after which the worker can claim after proof. */
+  claimDeadline?: number
   transactionHash: string
   proofHash?: string
   proofTransactionHash?: string
@@ -466,18 +474,27 @@ function normalizeReward(value: unknown): TaskReward | null {
   const raw = value as Record<string, unknown>
   const recipient = typeof raw.recipient === 'string' ? raw.recipient.replace(/\s+/g, '').toUpperCase() : ''
   const transactionHash = typeof raw.transactionHash === 'string' ? raw.transactionHash.toLowerCase() : ''
-  if (!/^NQ[0-9A-Z]{34}$/.test(recipient) || !/^[0-9a-f]{64}$/.test(transactionHash)) return null
+  const openBounty = raw.openBounty === true
+  if (!(openBounty || /^NQ[0-9A-Z]{34}$/.test(recipient)) || !/^[0-9a-f]{64}$/.test(transactionHash)) return null
   if (typeof raw.createdAt !== 'number' || !Number.isFinite(raw.createdAt)) return null
 
   const workerAddress = typeof raw.workerAddress === 'string' ? raw.workerAddress : ''
   const amountUsdc = typeof raw.amountUsdc === 'string' ? raw.amountUsdc : ''
+  const tokenAddress = typeof raw.tokenAddress === 'string' ? raw.tokenAddress : ''
   const escrowTaskId = typeof raw.escrowTaskId === 'string' ? raw.escrowTaskId : ''
   const contractId = typeof raw.contractId === 'string' ? raw.contractId : ''
+  const ownerAddress = typeof raw.ownerAddress === 'string' ? raw.ownerAddress : ''
+  const claimDeadline = typeof raw.claimDeadline === 'number' && Number.isFinite(raw.claimDeadline) && raw.claimDeadline >= 0
+    ? Math.floor(raw.claimDeadline)
+    : undefined
   const status = typeof raw.status === 'string' && REWARD_STATUSES.includes(raw.status as RewardStatus)
     ? raw.status as RewardStatus
     : null
+  const workerValid = /^[GC][A-Z2-7]{55}$/.test(workerAddress)
   if (
-    /^[GC][A-Z2-7]{55}$/.test(workerAddress) && /^\d+(?:\.\d{1,7})?$/.test(amountUsdc)
+    (workerValid || openBounty) && (tokenAddress === '' || /^C[A-Z2-7]{55}$/.test(tokenAddress))
+    && (ownerAddress === '' || /^G[A-Z2-7]{55}$/.test(ownerAddress))
+    && /^\d+(?:\.\d{1,7})?$/.test(amountUsdc)
     && /^\d{1,20}$/.test(escrowTaskId) && /^C[A-Z2-7]{55}$/.test(contractId) && status
   ) {
     const proofHash = typeof raw.proofHash === 'string' && /^[0-9a-f]{64}$/.test(raw.proofHash) ? raw.proofHash : undefined
@@ -486,12 +503,16 @@ function normalizeReward(value: unknown): TaskReward | null {
     const refundTransactionHash = typeof raw.refundTransactionHash === 'string' && /^[0-9a-f]{64}$/.test(raw.refundTransactionHash) ? raw.refundTransactionHash : undefined
     const updatedAt = typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : undefined
     return {
-      recipient,
-      workerAddress,
+      recipient: openBounty && !workerValid ? '' : recipient,
+      ...(workerValid ? { workerAddress } : {}),
       amountUsdc,
+      ...(tokenAddress ? { tokenAddress } : {}),
       escrowTaskId,
       contractId,
       status,
+      ...(openBounty ? { openBounty: true } : {}),
+      ...(ownerAddress ? { ownerAddress } : {}),
+      ...(claimDeadline ? { claimDeadline } : {}),
       transactionHash,
       ...(proofHash ? { proofHash } : {}),
       ...(proofTransactionHash ? { proofTransactionHash } : {}),
@@ -943,6 +964,62 @@ export function publicTrackOf(build: BuildPlan): PublicBuildPlan {
 /** Hydrate a server public projection with safe private defaults for the UI. */
 export function hydratePublicBuild(value: unknown): BuildPlan {
   return normalizeBuild(value)
+}
+
+/**
+ * Align an owner's private plan with the server team projection.
+ *
+ * The team server rebuilds Track task ids under the team prefix
+ * (`<teamId>-m1-t1`). The local plan starts with generated ids, so copy each
+ * server id and its shared accountability fields onto the local task at the
+ * same milestone and task position. Private fields stay local.
+ */
+export function applyTeamBuild(plan: Plan, build: Pick<PublicBuildPlan, 'milestones'>): void {
+  const idMap = new Map<string, string>()
+  plan.build.milestones.forEach((milestone, milestoneIndex) => {
+    const serverMilestone = build.milestones[milestoneIndex]
+    if (!serverMilestone) return
+    milestone.tasks.forEach((task, taskIndex) => {
+      const server = serverMilestone.tasks[taskIndex]
+      if (!server) return
+      if (task.id !== server.id) {
+        idMap.set(task.id, server.id)
+        task.id = server.id
+      }
+      task.status = server.status
+      if (server.assignee) task.assignee = server.assignee
+      else delete task.assignee
+      if (server.approvalStatus) task.approvalStatus = server.approvalStatus
+      else delete task.approvalStatus
+      if (server.completionNote) task.completionNote = server.completionNote
+      else delete task.completionNote
+      if (server.reviewNote) task.reviewNote = server.reviewNote
+      else delete task.reviewNote
+      if (server.reward) task.reward = { ...server.reward }
+      else delete task.reward
+    })
+  })
+  if (!idMap.size) return
+
+  for (const task of plan.build.milestones.flatMap((milestone) => milestone.tasks)) {
+    if (Array.isArray(task.dependsOn)) task.dependsOn = task.dependsOn.map((id) => idMap.get(id) ?? id)
+  }
+
+  const execution = plan.execution
+  if (execution) {
+    if (execution.focusTaskId && idMap.has(execution.focusTaskId)) {
+      execution.focusTaskId = idMap.get(execution.focusTaskId)
+    }
+    for (const entry of execution.journal) {
+      if (entry.taskId && idMap.has(entry.taskId)) entry.taskId = idMap.get(entry.taskId)
+    }
+    const states: Record<string, TaskStatus> = {}
+    for (const [id, state] of Object.entries(execution.taskStates ?? {})) {
+      states[idMap.get(id) ?? id] = state
+    }
+    execution.taskStates = states
+  }
+  plan.updatedAt = Date.now()
 }
 
 function cleanExecutionText(value: unknown, max = 600): string {

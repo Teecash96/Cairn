@@ -12,6 +12,13 @@ const nimRewarded = computed(() => {
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 5 }).format(value)
 })
 
+const escrowProofRate = computed(() => {
+  const funded = summary.value?.escrowRewardsFunded ?? 0
+  const proofs = summary.value?.escrowProofsSubmitted ?? 0
+  if (!funded) return 0
+  return Math.round((proofs / funded) * 100)
+})
+
 const updated = computed(() => summary.value
   ? summary.value.updatedAt > 0
     ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(summary.value.updatedAt)
@@ -103,11 +110,29 @@ onMounted(load)
         </div>
       </section>
 
+      <section class="reward-card reward-card--stellar" aria-labelledby="stellar-reward-heading">
+        <div>
+          <p class="eyebrow">STELLAR USDC ESCROW · HACKATHON BUILD</p>
+          <h2 id="stellar-reward-heading">Escrowed rewards released on Stellar</h2>
+          <p>Team owners fund a task reward into the Cairn Soroban escrow contract. The worker submits proof, the owner approves, and the reward releases to the worker's Stellar address.</p>
+        </div>
+        <div class="reward-total"><strong>{{ summary.escrowUsdcReleased || '0' }}</strong><span>USDC paid through escrow</span></div>
+      </section>
+      <section class="evidence-section" aria-labelledby="stellar-work-heading">
+        <div class="section-heading"><div><p class="eyebrow">ESCROW ACTIVITY</p><h2 id="stellar-work-heading">Escrow rewards and proofs</h2></div></div>
+        <div class="work-grid escrow-grid">
+          <article><strong>{{ summary.escrowRewardsFunded ?? 0 }}</strong><span>Escrow rewards funded</span></article>
+          <article><strong>{{ summary.escrowProofsSubmitted ?? 0 }}</strong><span>Proofs submitted</span></article>
+          <article><strong>{{ summary.escrowRewardsReleased ?? 0 }}</strong><span>Escrow rewards released</span></article>
+          <article><strong>{{ escrowProofRate }}%</strong><span>Proofs per funded reward</span></article>
+        </div>
+      </section>
+
       <section class="reward-card" aria-labelledby="reward-heading">
         <div>
           <p class="eyebrow">LEGACY NIM REWARDS · ORIGINAL BUILD</p>
           <h2 id="reward-heading">Direct NIM rewards for approved work</h2>
-          <p>These counts come from the original Nimiq build, where the owner sent NIM wallet to wallet and Cairn verified the public transaction. New rewards use the Stellar USDC escrow contract instead; this dashboard does not count them yet.</p>
+          <p>These counts come from the original Nimiq build, where the owner sent NIM wallet to wallet and Cairn verified the public transaction. Existing NIM records remain visible for compatibility.</p>
         </div>
         <div class="reward-total"><strong>{{ nimRewarded }}</strong><span>NIM rewarded (legacy)</span></div>
       </section>
@@ -165,6 +190,9 @@ h1 { max-width: 700px; margin-top: var(--s3); font-family: var(--font-display); 
 .work-grid strong { font-family: var(--font-display); font-size: var(--text-2xl); }
 .work-grid span { color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .reward-card { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--s8); margin-top: var(--s4); padding: var(--s5); border-left: 5px solid var(--nim); }
+.reward-card--stellar { border-left-color: var(--accent); }
+.escrow-grid article { border-bottom: 0; }
+.escrow-grid article:nth-child(4n) { border-right: 0; }
 .reward-card > div:first-child p:last-child, .method-card > p:not(.eyebrow), .privacy-caption { margin-top: var(--s2); color: var(--text-muted); line-height: var(--leading); }
 .reward-total { min-width: 150px; text-align: right; }
 .reward-total strong, .reward-total span { display: block; }

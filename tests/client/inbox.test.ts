@@ -72,6 +72,20 @@ test('combines local next moves with wallet assignments, reviews, rewards, block
   assert.equal(inbox.activity[0]?.id, 'activity-new')
 })
 
+test('shows open funded bounties to Editors and unreleased amounts do not count as received', () => {
+  const plan = createExamplePlan()
+  const task = plan.build.milestones[0]!.tasks[0]!
+  Object.assign(task, {
+    reward: {
+      recipient: '', amountUsdc: '4', escrowTaskId: '1', contractId: 'C'.padEnd(56, 'A'),
+      status: 'funded', openBounty: true, transactionHash: 'ab'.repeat(32), createdAt: 200,
+    },
+  })
+  const inbox = buildWalletInbox([], [teamFrom(plan, 'team-bounty', 'editor')], wallet)
+  assert.equal(inbox.myWork.some((item) => item.label === 'Open bounty · claim it'), true)
+  assert.equal(inbox.rewardsReceived.length, 0)
+})
+
 test('returns no wallet actions until an identity is connected', () => {
   const plan = createExamplePlan()
   const inbox = buildWalletInbox([plan], [], null)

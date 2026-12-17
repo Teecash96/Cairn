@@ -418,7 +418,7 @@ async function rawDeleteTeam(env: Env, teamId: string, ownerValue: string, appUr
 }
 
 
-type TaskOperation = 'assign' | 'submit' | 'approve' | 'return' | 'refund'
+type TaskOperation = 'assign' | 'submit' | 'approve' | 'return' | 'refund' | 'claim' | 'claim-bounty'
 
 function appendActivity(record: TeamRecord, entry: Omit<TeamActivity, 'id' | 'createdAt'>): TeamActivity[] {
   return [...(record.activity ?? []), { ...entry, id: token(8), createdAt: Date.now() }].slice(-100)
@@ -494,6 +494,8 @@ type EscrowStatus = 'proof_submitted' | 'released' | 'refunded'
 interface EscrowStatusInput {
   status: EscrowStatus
   proofHash?: unknown
+  claimDeadline?: unknown
+  claimed?: boolean
   transactionHash: unknown
 }
 
@@ -501,17 +503,25 @@ function escrowRewardOf(input: {
   recipient: string
   workerAddress: unknown
   amountUsdc: unknown
+  tokenAddress?: unknown
   escrowTaskId: unknown
   contractId: unknown
+  ownerAddress?: unknown
+  openBounty?: boolean
   transactionHash: unknown
 }): TaskReward {
-  const workerAddress = typeof input.workerAddress === 'string' ? input.workerAddress : ''
+  const workerAddress = typeof input.workerAddress === 'string' ? input.workerAddress.trim() : ''
   const amountUsdc = typeof input.amountUsdc === 'string' ? input.amountUsdc : ''
+  const tokenAddress = typeof input.tokenAddress === 'string' ? input.tokenAddress.trim() : ''
   const escrowTaskId = typeof input.escrowTaskId === 'string' ? input.escrowTaskId : ''
   const contractId = typeof input.contractId === 'string' ? input.contractId : ''
+  const ownerAddress = typeof input.ownerAddress === 'string' ? input.ownerAddress.trim() : ''
   const transactionHash = typeof input.transactionHash === 'string' ? input.transactionHash.toLowerCase() : ''
+  const openBounty = input.openBounty === true
   if (
-    !/^G[A-Z2-7]{55}$/.test(workerAddress)
+    (!openBounty && !/^G[A-Z2-7]{55}$/.test(workerAddress))
+    || (tokenAddress !== '' && !/^C[A-Z2-7]{55}$/.test(tokenAddress))
+    || (ownerAddress !== '' && !/^G[A-Z2-7]{55}$/.test(ownerAddress))
     || !/^\d{1,9}(?:\.\d{1,7})?$/.test(amountUsdc) || Number(amountUsdc) <= 0
     || !/^\d{1,20}$/.test(escrowTaskId)
     || !/^C[A-Z2-7]{55}$/.test(contractId)
@@ -520,11 +530,14 @@ function escrowRewardOf(input: {
     throw new TeamError('invalid_request', 'The reward details are invalid.', 400)
   }
   return {
-    recipient: input.recipient,
-    workerAddress,
+    recipient: openBounty ? '' : input.recipient,
+    ...(workerAddress ? { workerAddress } : {}),
     amountUsdc,
+    ...(tokenAddress ? { tokenAddress } : {}),
     escrowTaskId,
     contractId,
+    ...(ownerAddress ? { ownerAddress } : {}),
+    ...(openBounty ? { openBounty: true } : {}),
     status: 'funded',
     transactionHash,
     createdAt: Date.now(),
@@ -554,10 +567,26 @@ function applyRewardStatus(
     if (reward.status !== 'funded') throw new TeamError('conflict', 'This escrow reward is not waiting for a proof.', 409)
     const proofHash = typeof input.proofHash === 'string' ? input.proofHash : ''
     if (!/^[0-9a-f]{64}$/.test(proofHash)) throw new TeamError('invalid_request', 'The proof hash is invalid.', 400)
-    next = { ...reward, status: 'proof_submitted', proofHash, proofTransactionHash: hash, updatedAt: now }
+    const deadline = typeof input.claimDeadline === 'number' && Number.isFinite(input.claimDeadline) && input.claimDeadline >= 0
+      ? Math.floor(input.claimDeadline)
+      : undefined
+    next = {
+      ...reward,
+      status: 'proof_submitted',
+      proofHash,
+      proofTransactionHash: hash,
+      ...(deadline ? { claimDeadline: deadline } : {}),
+      updatedAt: now,
+    }
     action = 'submitted'
   } else if (input.status === 'released') {
-    if (access !== 'owner') throw new TeamError('forbidden', 'Only the team owner can approve a reward.', 403)
+    if (access !== 'owner') {
+      const nowSeconds = Math.floor(now / 1000)
+      const deadlinePassed = Boolean(reward.claimDeadline && nowSeconds >= reward.claimDeadline)
+      if (!input.claimed || !deadlinePassed) {
+        throw new TeamError('forbidden', 'Only the team owner can approve a reward before the claim deadline.', 403)
+      }
+    }
     if (reward.status !== 'proof_submitted') throw new TeamError('conflict', 'This escrow reward has no proof to approve.', 409)
     next = { ...reward, status: 'released', releaseTransactionHash: hash, updatedAt: now }
     action = 'rewarded'
@@ -579,7 +608,11 @@ function applyRewardStatus(
         milestones: record.build.milestones.map((milestone) => ({
           ...milestone,
           tasks: milestone.tasks.map((candidate) => candidate.id === taskId
-            ? { ...candidate, reward: next }
+            ? {
+                ...candidate,
+                ...(input.status === 'released' ? { status: 'done' as const, approvalStatus: 'approved' as const } : {}),
+                reward: next,
+              }
             : { ...candidate }),
         })),
       },
@@ -599,9 +632,10 @@ type TeamCommand =
   | { action: 'update-member'; teamId: string; owner: string; member: unknown; role: unknown; appUrl: string }
   | { action: 'remove'; teamId: string; owner: string; member: unknown; appUrl: string }
   | { action: 'update-tracker'; teamId: string; address: string; build: unknown; revision: unknown; appUrl: string }
-  | { action: 'record-reward'; teamId: string; owner: string; taskId: unknown; recipient: unknown; workerAddress: unknown; amountUsdc: unknown; escrowTaskId: unknown; contractId: unknown; transactionHash: unknown; revision: unknown; appUrl: string }
+  | { action: 'record-reward'; teamId: string; owner: string; taskId: unknown; recipient: unknown; workerAddress: unknown; amountUsdc: unknown; tokenAddress?: unknown; ownerAddress?: unknown; bounty?: unknown; escrowTaskId: unknown; contractId: unknown; transactionHash: unknown; revision: unknown; appUrl: string }
   | { action: 'delete-team'; teamId: string; owner: string; appUrl: string }
-  | { action: 'task'; teamId: string; address: string; taskId: string; operation: TaskOperation; assignee?: unknown; note?: unknown; escrow?: EscrowStatusInput; appUrl: string }
+  | { action: 'task'; teamId: string; address: string; taskId: string; operation: TaskOperation; assignee?: unknown; note?: unknown; workerAddress?: unknown; escrow?: EscrowStatusInput; appUrl: string }
+  | { action: 'receipt'; teamId: string; taskId: string; appUrl: string }
 
 interface CommandResult {
   record: TeamRecord
@@ -716,13 +750,14 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
     }
     case 'record-reward': {
       const owner = normalizeAddress(command.owner)
+      const bounty = command.bounty === true
       const recipient = normalizeAddress(command.recipient)
       const taskId = typeof command.taskId === 'string' ? command.taskId : ''
-      if (!owner || !recipient || !Number.isInteger(command.revision)) {
+      if (!owner || (!recipient && !bounty) || !Number.isInteger(command.revision)) {
         throw new TeamError('invalid_request', 'The reward details are invalid.', 400)
       }
       requireOwner(record, owner)
-      if (!record.members.some((member) => member.address === recipient)) {
+      if (!bounty && !record.members.some((member) => member.address === recipient)) {
         throw new TeamError('invalid_request', 'Rewards can only be sent to a current team member.', 400)
       }
       if (command.revision !== record.revision) throw new TeamError('conflict', 'This tracker changed. Refresh before recording the reward.', 409)
@@ -731,12 +766,16 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
       if (!task || task.status === 'done' || task.approvalStatus === 'approved') {
         throw new TeamError('invalid_request', 'Fund the reward on an open task before approval.', 400)
       }
-      if (task.assignee !== recipient) throw new TeamError('invalid_request', 'Reward only the assigned editor.', 400)
+      if (bounty && task.assignee) throw new TeamError('invalid_request', 'Open bounties must not have an assignee yet.', 400)
+      if (!bounty && task.assignee !== recipient) throw new TeamError('invalid_request', 'Reward only the assigned editor.', 400)
       if (task.reward) throw new TeamError('conflict', 'That task already has a recorded reward.', 409)
       const reward = escrowRewardOf({
-        recipient,
+        recipient: recipient ?? '',
         workerAddress: command.workerAddress,
         amountUsdc: command.amountUsdc,
+        tokenAddress: command.tokenAddress,
+        ownerAddress: command.ownerAddress,
+        openBounty: bounty,
         escrowTaskId: command.escrowTaskId,
         contractId: command.contractId,
         transactionHash: command.transactionHash,
@@ -761,14 +800,14 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
           },
           revision: record.revision + 1,
           updatedAt: now,
-          activity: appendActivity(record, { address: owner, action: 'rewarded', taskId: task.id, taskText: task.text, detail: recipient }),
+          activity: appendActivity(record, { address: owner, action: 'rewarded', taskId: task.id, taskText: task.text, detail: bounty ? 'open bounty' : recipient ?? '' }),
         },
       }
     }
     case 'task': {
       const address = normalizeAddress(command.address)
       if (!address || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(command.taskId) ||
-          !['assign', 'submit', 'approve', 'return', 'refund'].includes(command.operation)) {
+          !['assign', 'submit', 'approve', 'return', 'refund', 'claim', 'claim-bounty'].includes(command.operation)) {
         throw new TeamError('invalid_request', 'The task action is invalid.', 400)
       }
       if (command.operation === 'refund') {
@@ -776,6 +815,57 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
           throw new TeamError('invalid_request', 'The reward refund status is invalid.', 400)
         }
         return applyRewardStatus(record, address, command.taskId, command.escrow)
+      }
+      if (command.operation === 'claim') {
+        if (!command.escrow || command.escrow.status !== 'released' || !command.escrow.claimed) {
+          throw new TeamError('invalid_request', 'The reward claim status is invalid.', 400)
+        }
+        return applyRewardStatus(record, address, command.taskId, command.escrow)
+      }
+      if (command.operation === 'claim-bounty') {
+        const access = requireAccess(record, address)
+        if (access !== 'editor') {
+          throw new TeamError('forbidden', 'Only a team Editor can claim an open bounty.', 403)
+        }
+        const task = record.build.milestones.flatMap((milestone) => milestone.tasks).find((candidate) => candidate.id === command.taskId)
+        if (!task) throw new TeamError('not_found', 'That team task does not exist.', 404)
+        const reward = task.reward
+        if (!reward || !reward.openBounty || reward.status !== 'funded' || reward.workerAddress) {
+          throw new TeamError('conflict', 'This task is not an open bounty.', 409)
+        }
+        if (task.assignee) throw new TeamError('conflict', 'That bounty was already claimed.', 409)
+        const workerAddress = typeof command.workerAddress === 'string' ? command.workerAddress.trim() : ''
+        if (!/^G[A-Z2-7]{55}$/.test(workerAddress)) {
+          throw new TeamError('invalid_request', 'Enter a valid Stellar address for the reward.', 400)
+        }
+        const now = Date.now()
+        const nextReward: TaskReward = { ...reward, recipient: address, workerAddress, updatedAt: now }
+        delete nextReward.openBounty
+        return {
+          address,
+          changed: true,
+          record: {
+            ...record,
+            build: {
+              ...record.build,
+              milestones: record.build.milestones.map((milestone) => ({
+                ...milestone,
+                tasks: milestone.tasks.map((candidate) => candidate.id === command.taskId
+                  ? {
+                      ...candidate,
+                      assignee: address,
+                      approvalStatus: 'none' as const,
+                      ...(candidate.status === 'done' ? { status: 'todo' as const } : {}),
+                      reward: nextReward,
+                    }
+                  : { ...candidate }),
+              })),
+            },
+            revision: record.revision + 1,
+            updatedAt: now,
+            activity: appendActivity(record, { address, action: 'assigned', taskId: task.id, taskText: task.text, detail: address }),
+          },
+        }
       }
       let result: CommandResult = {
         address,
@@ -787,6 +877,16 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
         result = { ...escrowResult, address }
       }
       return result
+    }
+    case 'receipt': {
+      const task = typeof command.taskId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(command.taskId)
+        ? record.build.milestones.flatMap((milestone) => milestone.tasks).find((candidate) => candidate.id === command.taskId)
+        : undefined
+      const reward = task?.reward
+      if (!task || !reward || reward.status !== 'released' || !reward.workerAddress || !reward.escrowTaskId) {
+        throw new TeamError('not_found', 'That proof receipt is not available.', 404)
+      }
+      return { record, address: record.owner, changed: false }
     }
     case 'delete-team': {
       const owner = normalizeAddress(command.owner)
@@ -823,6 +923,11 @@ async function performTeamCommand(env: Env, command: TeamCommand): Promise<TeamV
       return rawDeleteTeam(env, command.teamId, command.owner, command.appUrl)
     case 'task':
       return rawTaskAction(env, command)
+    case 'receipt': {
+      const record = recordOrThrow(await readRecord(env, command.teamId))
+      const result = applyTeamCommand(record, command)
+      return viewOf(result.record, result.address, command.appUrl)
+    }
   }
 }
 
@@ -1015,6 +1120,9 @@ export async function recordReward(
     recipient: unknown
     workerAddress: unknown
     amountUsdc: unknown
+    tokenAddress?: unknown
+    ownerAddress?: unknown
+    bounty?: unknown
     escrowTaskId: unknown
     contractId: unknown
     transactionHash: unknown
@@ -1031,10 +1139,20 @@ export async function updateTeamTask(
   address: string,
   taskId: string,
   operation: TaskOperation,
-  input: { assignee?: unknown; note?: unknown; escrow?: EscrowStatusInput },
+  input: { assignee?: unknown; note?: unknown; workerAddress?: unknown; escrow?: EscrowStatusInput },
   appUrl: string,
 ): Promise<TeamView> {
   return coordinated(env, { action: 'task', teamId, address, taskId, operation, ...input, appUrl })
+}
+
+/** Read the protected team through its coordinator for a public proof receipt. */
+export async function getReceiptTeam(
+  env: Env,
+  teamId: string,
+  taskId: string,
+  appUrl: string,
+): Promise<TeamView> {
+  return coordinated(env, { action: 'receipt', teamId, taskId, appUrl })
 }
 
 export async function deleteTeam(env: Env, teamId: string, owner: string, appUrl: string): Promise<void> {
