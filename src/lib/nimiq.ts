@@ -58,7 +58,7 @@ function isErrorResponse(value: unknown): value is ErrorResponse {
 export function unwrap<T>(result: T | ErrorResponse): T {
   if (isErrorResponse(result)) {
     throw new ProviderError(
-      result.error.message || 'Nimiq Pay refused the request.',
+      result.error.message || 'Wallet refused the request.',
       result.error.type,
     )
   }
@@ -112,7 +112,7 @@ export function detectLanguage(): string {
 export async function connectWallet(provider: NimiqProvider): Promise<string> {
   const accounts = unwrap(await provider.listAccounts())
   if (!accounts.length) {
-    throw new ProviderError('Nimiq Pay returned no accounts.', 'NoAccounts')
+    throw new ProviderError('Wallet returned no accounts.', 'NoAccounts')
   }
   return accounts[0]
 }
@@ -141,7 +141,7 @@ function hubError(error: unknown): ProviderError {
   if (error instanceof ProviderError) return error
   const message = error instanceof Error && error.message
     ? error.message
-    : 'Could not reach your Nimiq wallet.'
+    : 'Could not reach your wallet.'
   const type = /denied|rejected|cancel|closed/i.test(message) ? 'UserDenied' : 'HubError'
   return new ProviderError(message, type)
 }
@@ -174,7 +174,7 @@ export async function chooseAddressInBrowser(minBalance?: number): Promise<strin
       }
 
       override createPopup(url: string): Window {
-        if (this.existing.closed) throw new Error('Nimiq Hub popup was closed.')
+        if (this.existing.closed) throw new Error('Wallet popup was closed.')
         this.existing.location.href = url
         return this.existing
       }
@@ -185,7 +185,7 @@ export async function chooseAddressInBrowser(minBalance?: number): Promise<strin
       ...(typeof minBalance === 'number' && minBalance > 0 ? { minBalance } : {}),
     }, new PreopenedPopupBehavior(popup))
     if (!selected || typeof selected.address !== 'string' || !selected.address) {
-      throw new Error('Nimiq Hub returned no address.')
+      throw new Error('Wallet returned no address.')
     }
     return selected.address
   } catch (error) {
@@ -206,7 +206,7 @@ function openHubPopup(features: string): Window {
   const popup = window.open('about:blank', 'NimiqAccounts', features)
   if (!popup) {
     throw new ProviderError(
-      'Could not open Nimiq Hub. Allow pop-ups for Cairn and try again.',
+      'Could not open the wallet window. Allow pop-ups for Cairn and try again.',
       'PopupBlocked',
     )
   }
@@ -236,7 +236,7 @@ export async function signMessageInBrowser(
       }
 
       override createPopup(url: string): Window {
-        if (this.existing.closed) throw new Error('Nimiq Hub popup was closed.')
+        if (this.existing.closed) throw new Error('Wallet popup was closed.')
         this.existing.location.href = url
         return this.existing
       }
@@ -258,7 +258,7 @@ export async function signMessageInBrowser(
       !(signed.signature instanceof Uint8Array) ||
       signed.signature.byteLength !== 64
     ) {
-      throw new Error('Nimiq Hub returned an invalid signature.')
+      throw new Error('Wallet returned an invalid signature.')
     }
     return {
       address: signed.signer,
@@ -297,7 +297,7 @@ export async function sendPaymentInBrowser(
       }
 
       override createPopup(url: string): Window {
-        if (this.existing.closed) throw new Error('Nimiq Hub popup was closed.')
+        if (this.existing.closed) throw new Error('Wallet popup was closed.')
         this.existing.location.href = url
         return this.existing
       }
@@ -321,7 +321,7 @@ export async function sendPaymentInBrowser(
       typeof signed.raw.sender !== 'string' ||
       !signed.raw.sender
     ) {
-      throw new Error('Nimiq Hub returned incomplete payment details.')
+      throw new Error('Wallet returned incomplete payment details.')
     }
     return { receipt: signed.hash, sender: signed.raw.sender }
   } catch (error) {

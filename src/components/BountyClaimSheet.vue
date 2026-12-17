@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { checkEscrowTrustline } from '../lib/api'
 import type { Task } from '../lib/plan'
+import TrustlineHelp from './TrustlineHelp.vue'
 
 const props = defineProps<{
   task: Task
@@ -83,6 +84,7 @@ onBeforeUnmount(resetTrustline)
         <span v-if="address.trim() && !addressValid" class="claim-error">Use a valid Stellar address (G…).</span>
         <span v-else-if="trustline === 'checking'" class="faint" role="status">Checking this wallet’s trustline on Stellar…</span>
         <span v-else-if="trustline === 'missing'" class="claim-error" role="alert">This Stellar wallet has no trustline for this bounty’s reward token yet. Add the token trustline in Freighter, then claim the bounty again.</span>
+        <TrustlineHelp v-if="trustline === 'missing'" :token="token || undefined" />
         <span v-else-if="trustline === 'ok'" class="claim-ok" role="status">Trustline found. You can claim this bounty.</span>
         <span v-else-if="trustline === 'error'" class="faint">Could not check the trustline now. Cairn checks it again before claiming.</span>
       </label>

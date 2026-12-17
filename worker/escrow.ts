@@ -53,9 +53,9 @@ interface EscrowConfig {
   networkPassphrase: string
 }
 
-function configOf(env: Env): EscrowConfig {
+function configOf(env: Env, contractOverride?: string): EscrowConfig {
   const rpcUrl = (env.STELLAR_RPC_URL ?? '').trim()
-  const contractId = (env.STELLAR_ESCROW_CONTRACT ?? '').trim()
+  const contractId = (contractOverride ?? env.STELLAR_ESCROW_CONTRACT ?? '').trim()
   const secret = (env.STELLAR_ESCROW_SECRET ?? '').trim()
   const networkPassphrase = (env.STELLAR_NETWORK_PASSPHRASE ?? '').trim() || Networks.TESTNET
   if (!rpcUrl || !contractId || !secret) {
@@ -158,8 +158,8 @@ async function pollTransaction(server: rpc.Server, hash: string, fnName: string)
   throw new EscrowError(`The escrow ${fnName} transaction is still pending. Try again shortly.`, 504)
 }
 
-async function invoke(env: Env, fnName: string, args: ScVal[]): Promise<{ hash: string; value: unknown }> {
-  const config = configOf(env)
+async function invoke(env: Env, fnName: string, args: ScVal[], contractOverride?: string): Promise<{ hash: string; value: unknown }> {
+  const config = configOf(env, contractOverride)
   const server = new rpc.Server(config.rpcUrl)
   const contract = new Contract(config.contractId)
 
@@ -238,8 +238,8 @@ async function simulate(
   }
 }
 
-async function defaultTokenAddress(env: Env): Promise<string> {
-  const config = configOf(env)
+async function defaultTokenAddress(env: Env, contractOverride?: string): Promise<string> {
+  const config = configOf(env, contractOverride)
   const value = await simulate(env, config.contractId, 'token', [])
   if (!isValidStellarAddress(value) || !value.startsWith('C')) {
     throw new EscrowError('The escrow token address is invalid.', 503)
@@ -265,7 +265,7 @@ export interface EscrowTrustline {
  */
 export async function checkEscrowTrustline(
   env: Env,
-  input: { address: string; token?: string },
+  input: { address: string; token?: string; contractId?: string },
 ): Promise<EscrowTrustline> {
   const address = typeof input.address === 'string' ? input.address.trim() : ''
   if (!isValidStellarAddress(address) || !address.startsWith('G')) {
@@ -275,8 +275,8 @@ export async function checkEscrowTrustline(
   if (tokenInput && (!isValidStellarAddress(tokenInput) || !tokenInput.startsWith('C'))) {
     throw new EscrowError('Enter a valid Stellar token contract address.', 400)
   }
-  const config = configOf(env)
-  const token = tokenInput || await defaultTokenAddress(env)
+  const config = configOf(env, input.contractId)
+  const token = tokenInput || await defaultTokenAddress(env, input.contractId)
   const operator = config.keypair.publicKey()
   const server = new rpc.Server(config.rpcUrl)
   const contract = new Contract(token)
@@ -379,6 +379,7 @@ export async function setEscrowWorker(
   env: Env,
   escrowTaskId: string,
   worker: string,
+  contractId?: string,
 ): Promise<{ transactionHash: string }> {
   assertEscrowTaskId(escrowTaskId)
   if (!isValidStellarAddress(worker) || !worker.startsWith('G')) {
@@ -387,7 +388,7 @@ export async function setEscrowWorker(
   const result = await invoke(env, 'set_worker', [
     nativeToScVal(BigInt(escrowTaskId), { type: 'u64' }),
     Address.fromString(worker).toScVal(),
-  ])
+  ], contractId)
   return { transactionHash: result.hash }
 }
 
@@ -397,6 +398,7 @@ export async function submitEscrowProof(
   escrowTaskId: string,
   proofHash: string,
   claimDeadline?: number,
+  contractId?: string,
 ): Promise<{ transactionHash: string; claimDeadline: number }> {
   assertEscrowTaskId(escrowTaskId)
   if (!/^[0-9a-f]{64}$/.test(proofHash)) throw new EscrowError('The proof hash is invalid.', 400)
@@ -406,7 +408,7 @@ export async function submitEscrowProof(
     nativeToScVal(BigInt(escrowTaskId), { type: 'u64' }),
     nativeToScVal(hexBytes(proofHash), { type: 'bytes' }),
     nativeToScVal(BigInt(deadline), { type: 'u64' }),
-  ])
+  ], contractId)
   return { transactionHash: result.hash, claimDeadline: deadline }
 }
 
@@ -414,9 +416,10 @@ export async function submitEscrowProof(
 export async function approveEscrowTask(
   env: Env,
   escrowTaskId: string,
+  contractId?: string,
 ): Promise<{ transactionHash: string }> {
   assertEscrowTaskId(escrowTaskId)
-  const result = await invoke(env, 'approve', [nativeToScVal(BigInt(escrowTaskId), { type: 'u64' })])
+  const result = await invoke(env, 'approve', [nativeToScVal(BigInt(escrowTaskId), { type: 'u64' })], contractId)
   return { transactionHash: result.hash }
 }
 
@@ -424,9 +427,10 @@ export async function approveEscrowTask(
 export async function cancelEscrowTask(
   env: Env,
   escrowTaskId: string,
+  contractId?: string,
 ): Promise<{ transactionHash: string }> {
   assertEscrowTaskId(escrowTaskId)
-  const result = await invoke(env, 'cancel', [nativeToScVal(BigInt(escrowTaskId), { type: 'u64' })])
+  const result = await invoke(env, 'cancel', [nativeToScVal(BigInt(escrowTaskId), { type: 'u64' })], contractId)
   return { transactionHash: result.hash }
 }
 
@@ -434,9 +438,10 @@ export async function cancelEscrowTask(
 export async function claimEscrowTask(
   env: Env,
   escrowTaskId: string,
+  contractId?: string,
 ): Promise<{ transactionHash: string }> {
   assertEscrowTaskId(escrowTaskId)
-  const result = await invoke(env, 'claim', [nativeToScVal(BigInt(escrowTaskId), { type: 'u64' })])
+  const result = await invoke(env, 'claim', [nativeToScVal(BigInt(escrowTaskId), { type: 'u64' })], contractId)
   return { transactionHash: result.hash }
 }
 
@@ -450,6 +455,8 @@ export interface EscrowStatus {
   balanceUsdc: string
   low: boolean
   minBalanceUsdc: string
+  /** True when the deployed contract can pull rewards from an owner's wallet. */
+  ownerFunding: boolean
 }
 
 /** Read the operator token balance so the app can warn before a reward fails. */
@@ -474,6 +481,7 @@ export async function readEscrowStatus(env: Env): Promise<EscrowStatus> {
     balanceUsdc: formatStroops(balance),
     low: balance < LOW_BALANCE_STROOPS,
     minBalanceUsdc: formatStroops(LOW_BALANCE_STROOPS),
+    ownerFunding: env.STELLAR_OWNER_FUNDING_READY === '1',
   }
 }
 
@@ -520,9 +528,9 @@ function statusName(value: unknown): string {
 }
 
 /** Read one escrow task from Stellar and decode its fields for receipt checks. */
-export async function readEscrowTask(env: Env, escrowTaskId: string): Promise<OnChainTask> {
+export async function readEscrowTask(env: Env, escrowTaskId: string, contractId?: string): Promise<OnChainTask> {
   assertEscrowTaskId(escrowTaskId)
-  const config = configOf(env)
+  const config = configOf(env, contractId)
   const raw = await simulate(env, config.contractId, 'get_task', [
     nativeToScVal(BigInt(escrowTaskId), { type: 'u64' }),
   ]) as Record<string, unknown> | null
@@ -545,13 +553,22 @@ export async function readEscrowTask(env: Env, escrowTaskId: string): Promise<On
   }
 }
 
+export type EscrowPreparedAction = 'approve' | 'cancel' | 'create_task_from_owner' | 'create_bounty_from_owner'
+
 export interface PreparedEscrowAction {
   xdr: string
   hash: string
-  action: 'approve' | 'cancel'
-  escrowTaskId: string
+  action: EscrowPreparedAction
+  escrowTaskId?: string
   actor: string
   createdAt: number
+  /** Contract this action was prepared for. Bound to the signed transaction. */
+  contractId: string
+  /** Present for owner-funded task creation. */
+  token?: string
+  bounty?: boolean
+  amountStroops?: string
+  worker?: string
 }
 
 /**
@@ -561,7 +578,7 @@ export interface PreparedEscrowAction {
  */
 export async function prepareEscrowAction(
   env: Env,
-  input: { action: 'approve' | 'cancel'; escrowTaskId: string; actor: string },
+  input: { action: 'approve' | 'cancel'; escrowTaskId: string; actor: string; contractId?: string },
 ): Promise<{ xdr: string; hash: string }> {
   assertEscrowTaskId(input.escrowTaskId)
   if (input.action !== 'approve' && input.action !== 'cancel') {
@@ -570,7 +587,7 @@ export async function prepareEscrowAction(
   if (!isValidStellarAddress(input.actor) || !input.actor.startsWith('G')) {
     throw new EscrowError('Connect a valid Stellar wallet first.', 400)
   }
-  const config = configOf(env)
+  const config = configOf(env, input.contractId)
   const server = new rpc.Server(config.rpcUrl)
   const contract = new Contract(config.contractId)
 
@@ -600,6 +617,7 @@ export async function prepareEscrowAction(
       escrowTaskId: input.escrowTaskId,
       actor: input.actor,
       createdAt: Date.now(),
+      contractId: config.contractId,
     }
     await env.CAIRN.put(`escrow:prepare:${hash}`, JSON.stringify(record), { expirationTtl: PREPARED_TTL })
     return { xdr: prepared.toXDR(), hash }
@@ -615,17 +633,22 @@ export async function prepareEscrowAction(
  */
 export async function submitSignedEscrowAction(
   env: Env,
-  input: { action: 'approve' | 'cancel'; escrowTaskId: string; hash: string; signedXdr: string },
+  input: { action: 'approve' | 'cancel'; escrowTaskId: string; hash: string; signedXdr: string; contractId?: string },
 ): Promise<{ transactionHash: string }> {
   assertEscrowTaskId(input.escrowTaskId)
   if (!/^[0-9a-f]{64}$/i.test(input.hash)) throw new EscrowError('The prepared transaction hash is invalid.', 400)
   if (typeof input.signedXdr !== 'string' || input.signedXdr.length < 20 || input.signedXdr.length > 100_000) {
     throw new EscrowError('The signed Stellar transaction is invalid.', 400)
   }
-  const config = configOf(env)
+  const config = configOf(env, input.contractId)
   const key = `escrow:prepare:${input.hash.toLowerCase()}`
   const record = await env.CAIRN.get<PreparedEscrowAction>(key, 'json')
-  if (!record || record.action !== input.action || record.escrowTaskId !== input.escrowTaskId) {
+  if (
+    !record
+    || record.action !== input.action
+    || record.escrowTaskId !== input.escrowTaskId
+    || record.contractId !== config.contractId
+  ) {
     throw new EscrowError('That Stellar action expired or does not match. Prepare it again.', 409)
   }
   try {
@@ -649,5 +672,166 @@ export async function submitSignedEscrowAction(
   } catch (error) {
     if (error instanceof EscrowError) throw error
     throw new EscrowError('Could not submit the signed Stellar transaction.')
+  }
+}
+
+/**
+ * Build an unsigned funding transaction owned by the team owner's Stellar
+ * wallet. The contract pulls the reward token from that wallet into escrow.
+ * The transaction must be signed in Freighter and submitted through
+ * `submitSignedEscrowFunding`.
+ */
+export async function prepareEscrowFunding(
+  env: Env,
+  input: {
+    owner: string
+    stroops: string
+    token?: string
+    worker?: string
+    bounty?: boolean
+  },
+): Promise<{ xdr: string; hash: string; token: string }> {
+  const owner = input.owner.trim()
+  if (!isValidStellarAddress(owner) || !owner.startsWith('G')) {
+    throw new EscrowError('Connect a valid Stellar wallet first.', 400)
+  }
+  if (!/^\d+$/.test(input.stroops) || BigInt(input.stroops) <= 0n) {
+    throw new EscrowError('Enter a valid USDC amount.', 400)
+  }
+  const tokenInput = input.token?.trim() ?? ''
+  if (tokenInput && (!isValidStellarAddress(tokenInput) || !tokenInput.startsWith('C'))) {
+    throw new EscrowError('Enter a valid Stellar token contract address.', 400)
+  }
+  const worker = input.worker?.trim() ?? ''
+  if (!input.bounty && (!isValidStellarAddress(worker) || !worker.startsWith('G'))) {
+    throw new EscrowError('Enter a valid Stellar worker address.', 400)
+  }
+  const config = configOf(env)
+  if (env.STELLAR_OWNER_FUNDING_READY !== '1') {
+    throw new EscrowError('Owner-funded escrow is not enabled on this Worker yet. Use the service signer or update the escrow contract first.', 503)
+  }
+  const token = tokenInput || await defaultTokenAddress(env)
+  const server = new rpc.Server(config.rpcUrl)
+  const contract = new Contract(config.contractId)
+  const action: EscrowPreparedAction = input.bounty ? 'create_bounty_from_owner' : 'create_task_from_owner'
+
+  try {
+    let account
+    try {
+      account = await server.getAccount(owner)
+    } catch {
+      throw new EscrowError(
+        'The connected Stellar wallet is not active on testnet. Add a little testnet XLM for fees, then try again.',
+        400,
+      )
+    }
+    const args = input.bounty
+      ? [
+          Address.fromString(owner).toScVal(),
+          nativeToScVal(BigInt(input.stroops), { type: 'i128' }),
+          Address.fromString(token).toScVal(),
+        ]
+      : [
+          Address.fromString(owner).toScVal(),
+          Address.fromString(worker).toScVal(),
+          nativeToScVal(BigInt(input.stroops), { type: 'i128' }),
+          Address.fromString(token).toScVal(),
+        ]
+    const transaction = new TransactionBuilder(account, {
+      fee: BASE_FEE,
+      networkPassphrase: config.networkPassphrase,
+    })
+      .addOperation(contract.call(action, ...args))
+      .setTimeout(30)
+      .build()
+    const prepared = await server.prepareTransaction(transaction)
+    const hash = bytesToHex(prepared.hash())
+    const record: PreparedEscrowAction = {
+      xdr: prepared.toXDR(),
+      hash,
+      action,
+      actor: owner,
+      createdAt: Date.now(),
+      contractId: config.contractId,
+      token,
+      bounty: Boolean(input.bounty),
+      amountStroops: input.stroops,
+      worker: input.bounty ? '' : worker,
+    }
+    await env.CAIRN.put(`escrow:prepare:${hash}`, JSON.stringify(record), { expirationTtl: PREPARED_TTL })
+    return { xdr: prepared.toXDR(), hash, token }
+  } catch (error) {
+    if (error instanceof EscrowError) throw error
+    const detail = error instanceof Error ? error.message : String(error)
+    if (/trustline|Error\(Contract, #13\)/i.test(detail)) {
+      throw new EscrowError('The connected Stellar wallet cannot send this token yet. Add a trustline for the reward asset and enough token balance in Freighter, then try again.', 409)
+    }
+    if (/Error\(Contract, #10\)/.test(detail)) {
+      throw new EscrowError('The connected Stellar wallet does not have enough of this token for the reward. Add testnet tokens in Freighter, then try again.', 409)
+    }
+    throw new EscrowError('Could not prepare the Stellar funding transaction. Check your token balance and try again.')
+  }
+}
+
+/** Submit a funding transaction signed by the owner's Stellar wallet. */
+export async function submitSignedEscrowFunding(
+  env: Env,
+  input: {
+    hash: string
+    signedXdr: string
+    owner: string
+    amountStroops: string
+    worker?: string
+    token?: string
+    bounty?: boolean
+  },
+): Promise<{ escrowTaskId: string; transactionHash: string; contractId: string; token: string }> {
+  if (!/^[0-9a-f]{64}$/i.test(input.hash)) throw new EscrowError('The prepared transaction hash is invalid.', 400)
+  if (typeof input.signedXdr !== 'string' || input.signedXdr.length < 20 || input.signedXdr.length > 100_000) {
+    throw new EscrowError('The signed Stellar transaction is invalid.', 400)
+  }
+  const config = configOf(env)
+  const key = `escrow:prepare:${input.hash.toLowerCase()}`
+  const record = await env.CAIRN.get<PreparedEscrowAction>(key, 'json')
+  const expectedAction = input.bounty ? 'create_bounty_from_owner' : 'create_task_from_owner'
+  if (
+    !record
+    || record.action !== expectedAction
+    || !record.token
+    || record.contractId !== config.contractId
+    || record.actor !== input.owner
+    || record.amountStroops !== input.amountStroops
+    || (record.worker ?? '') !== (input.worker ?? '')
+    || Boolean(record.bounty) !== Boolean(input.bounty)
+    || (input.token ? record.token !== input.token : false)
+  ) {
+    throw new EscrowError('That Stellar funding action expired or does not match. Prepare it again.', 409)
+  }
+  try {
+    const tx = TransactionBuilder.fromXDR(input.signedXdr, config.networkPassphrase)
+    const hash = bytesToHex(tx.hash())
+    if (hash !== record.hash.toLowerCase()) {
+      throw new EscrowError('The signed Stellar transaction does not match the prepared funding action.', 400)
+    }
+    const source = (tx as unknown as { source?: string }).source
+    if (source && source !== record.actor) {
+      throw new EscrowError('Sign the prepared Stellar transaction with the connected wallet.', 400)
+    }
+    const server = new rpc.Server(config.rpcUrl)
+    const sent = await server.sendTransaction(tx)
+    if (sent.status === 'ERROR') {
+      throw new EscrowError('Stellar rejected the signed escrow funding transaction.')
+    }
+    const completed = await pollTransaction(server, sent.hash, record.action)
+    await env.CAIRN.delete(key)
+    return {
+      escrowTaskId: String(completed.value),
+      transactionHash: completed.hash,
+      contractId: config.contractId,
+      token: record.token,
+    }
+  } catch (error) {
+    if (error instanceof EscrowError) throw error
+    throw new EscrowError('Could not submit the signed Stellar funding transaction.')
   }
 }

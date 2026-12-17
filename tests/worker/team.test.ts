@@ -587,6 +587,50 @@ test('rejects a deadline claim before the deadline and hides unreleased receipts
   )
 })
 
+test('owner-funded reward routes require a session and disabled funding fails closed', async () => {
+  const kv = new MemoryKV()
+  const testEnv = env(kv)
+  const owner = address(24)
+  const member = address(25)
+  const created = await createTeam(testEnv, owner, {
+    planId: 'owner-funded-plan', name: 'Owner funded team', build: build(),
+  }, 'https://cairn.example')
+  const joined = await addMember(testEnv, created.teamId, owner, member, 'editor', 'https://cairn.example')
+  const taskId = joined.build.milestones[0]!.tasks[0]!.id
+  const assigned = await updateTeamTask(testEnv, created.teamId, owner, taskId, 'assign', { assignee: member }, 'https://cairn.example')
+  const ownerStellar = Keypair.random().publicKey()
+  const workerStellar = Keypair.random().publicKey()
+  const body = {
+    taskId, recipient: member, workerAddress: workerStellar, amountUsdc: '4',
+    ownerAddress: ownerStellar, revision: assigned.revision,
+  }
+
+  const noAuth = await worker.fetch(new Request(`https://cairn.example/api/team/${created.teamId}/rewards/prepare`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  }), testEnv)
+  assert.equal(noAuth.status, 401)
+
+  const sessionToken = 'sessiontoken'.repeat(4)
+  await kv.put(`auth:session:${sessionToken}`, JSON.stringify({
+    address: owner, createdAt: Date.now(), expiresAt: Date.now() + 60_000,
+  }))
+  const disabled = await worker.fetch(new Request(`https://cairn.example/api/team/${created.teamId}/rewards/prepare`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${sessionToken}` },
+    body: JSON.stringify(body),
+  }), testEnv)
+  assert.equal(disabled.status, 503)
+  assert.equal((await disabled.json() as { error: string }).error, 'escrow_failed')
+
+  const partial = await worker.fetch(new Request(`https://cairn.example/api/team/${created.teamId}/rewards`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${sessionToken}` },
+    body: JSON.stringify({ ...body, signedXdr: 'AAAA' }),
+  }), testEnv)
+  assert.equal(partial.status, 400)
+  assert.equal((await partial.json() as { error: string }).error, 'invalid_request')
+})
+
 test('assigns work only to Editors who can submit it', async () => {
   const testEnv = env(new MemoryKV())
   const owner = address(20)

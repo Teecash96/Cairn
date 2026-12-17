@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { displayDate } from '../lib/tracker'
 import { relativeTime } from '../lib/plan'
-import { formatNim, shortAddress } from '../lib/units'
+import { shortAddress } from '../lib/units'
 import type { InboxActivityItem, InboxTarget, WalletInboxData } from '../lib/inbox'
 
 const {
@@ -26,9 +26,10 @@ const emit = defineEmits<{
   refresh: []
   'open-personal': [id: string]
   'open-team': [id: string]
+  claim: [teamId: string, taskId: string]
 }>()
 
-const actionCount = computed(() => inbox.myWork.length + inbox.approvals.length + inbox.rewardsToSend.length + inbox.blocked.length)
+const actionCount = computed(() => inbox.myWork.length + inbox.approvals.length + inbox.rewardsToSend.length + inbox.blocked.length + inbox.reminders.length)
 const hasHistory = computed(() => inbox.rewardsReceived.length > 0 || inbox.activity.length > 0)
 
 function open(target: InboxTarget): void {
@@ -75,7 +76,7 @@ function stellarTxUrl(hash: string): string {
 
     <div v-if="!walletAddress" class="inbox-gate">
       <div>
-        <strong>Connect your Nimiq wallet</strong>
+        <strong>Connect your wallet</strong>
         <p>No account is required. Cairn combines this device's personal work with the teammate actions assigned to your wallet.</p>
       </div>
       <button type="button" class="btn btn--primary" :disabled="loading" @click="emit('connect')">
@@ -105,11 +106,28 @@ function stellarTxUrl(hash: string): string {
         <div><strong>{{ inbox.approvals.length }}</strong><span>Reviews</span></div>
         <div><strong>{{ inbox.rewardsToSend.length }}</strong><span>Rewards</span></div>
         <div><strong>{{ inbox.blocked.length }}</strong><span>Blocked</span></div>
+        <div><strong>{{ inbox.reminders.length }}</strong><span>Reminders</span></div>
       </div>
 
       <p v-if="actionCount === 0" class="inbox-clear">
         <strong>All clear.</strong> No assigned work, reviews, rewards, or blockers need this wallet now.
       </p>
+
+      <section v-if="inbox.reminders.length" class="inbox-section" aria-labelledby="inbox-reminders">
+        <div class="inbox-section__head"><h3 id="inbox-reminders">Escrow reminders</h3><span>{{ inbox.reminders.length }}</span></div>
+        <div v-for="item in inbox.reminders.slice(0, 6)" :key="item.id" class="inbox-item inbox-item--reminder">
+          <span class="inbox-item__mark" :class="{ 'inbox-item__mark--reward': item.claimable }" aria-hidden="true">{{ item.claimable ? '$' : '!' }}</span>
+          <span class="inbox-item__body">
+            <strong>{{ item.taskText }}</strong>
+            <span>{{ item.routeName }} · {{ item.milestoneTitle }}</span>
+            <span class="inbox-item__meta"><b>{{ item.label }}</b></span>
+            <span class="inbox-reminder__actions">
+              <button v-if="item.claimable" type="button" class="inbox-claim-btn" @click="emit('claim', item.teamId, item.taskId)">Claim after deadline</button>
+              <button type="button" class="inbox-item__open" @click="open(item.target)">{{ item.claimable ? 'Open team' : 'Review in team' }}</button>
+            </span>
+          </span>
+        </div>
+      </section>
 
       <section v-if="inbox.myWork.length" class="inbox-section" aria-labelledby="inbox-my-work">
         <div class="inbox-section__head"><h3 id="inbox-my-work">My work</h3><span>{{ inbox.myWork.length }}</span></div>
@@ -163,10 +181,10 @@ function stellarTxUrl(hash: string): string {
       <section v-if="inbox.rewardsReceived.length" class="inbox-section" aria-labelledby="inbox-rewards-received">
         <div class="inbox-section__head"><h3 id="inbox-rewards-received">Rewards received</h3><span>{{ inbox.rewardsReceived.length }}</span></div>
         <div v-for="item in inbox.rewardsReceived.slice(0, 6)" :key="item.id" class="inbox-item inbox-item--reward">
-          <span class="inbox-item__mark inbox-item__mark--reward" aria-hidden="true">{{ item.escrow ? '$' : 'N' }}</span>
+          <span class="inbox-item__mark inbox-item__mark--reward" aria-hidden="true">$</span>
           <span class="inbox-item__body">
-            <strong>{{ item.amountLuna ? `${formatNim(item.amountLuna)} NIM` : item.amountUsdc ? `${item.amountUsdc} USDC` : 'Reward' }} · {{ item.taskText }}</strong>
-            <span>{{ item.routeName }} · {{ item.escrow ? 'released on Stellar' : 'verified on the public network' }}</span>
+            <strong>{{ item.amountLuna ? 'Legacy reward' : item.amountUsdc ? `${item.amountUsdc} USDC` : 'Reward' }} · {{ item.taskText }}</strong>
+            <span>{{ item.routeName }} · {{ item.escrow ? 'released on Stellar' : 'legacy record' }}</span>
             <span class="inbox-item__meta">
               <b v-if="item.rewardedAt">{{ relativeTime(item.rewardedAt) }}</b>
               <a v-if="item.escrow && item.transactionHash" :href="stellarTxUrl(item.transactionHash)" target="_blank" rel="noopener noreferrer">View tx on stellar.expert ↗</a>
@@ -205,7 +223,7 @@ function stellarTxUrl(hash: string): string {
 .inbox-gate p { color: var(--text-muted); font-size: var(--text-sm); line-height: var(--leading); overflow-wrap: anywhere; }
 .wallet-chip { display: inline-flex; justify-self: start; max-width: 100%; padding: .3rem .55rem; border: 1px solid color-mix(in srgb, var(--nim) 60%, var(--line)); border-radius: 999px; background: color-mix(in srgb, var(--nim) 16%, var(--surface)); color: var(--text); font-size: .72rem; overflow-wrap: anywhere; }
 .inbox-wallet-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); font-size: var(--text-xs); }
-.inbox-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); margin-top: var(--s4); }
+.inbox-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s2); margin-top: var(--s4); }
 .inbox-stats div { display: grid; gap: .15rem; min-width: 0; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); }
 .inbox-stats strong { font-family: var(--font-display); font-size: 1.65rem; line-height: 1; }
 .inbox-stats span { color: var(--text-muted); font-size: .72rem; overflow-wrap: anywhere; }
@@ -232,6 +250,9 @@ function stellarTxUrl(hash: string): string {
 .inbox-item__meta a { text-decoration: underline; text-underline-offset: 2px; }
 .inbox-item__open { padding: 0; }
 .inbox-item--reward:hover { background: var(--surface-hover); }
+.inbox-item--reminder { cursor: default; }
+.inbox-reminder__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin-top: .2rem; }
+.inbox-claim-btn { padding: .3rem .55rem; border: 1px solid var(--accent-line); border-radius: var(--r-sm); background: var(--accent-subtle); color: var(--accent); font-size: .7rem; font-weight: 800; }
 .inbox-item--activity { grid-template-columns: 12px minmax(0, 1fr); }
 .activity-dot { width: 8px; height: 8px; margin-top: .42rem; border-radius: 50%; background: var(--accent); }
 .inbox-more, .inbox-first-use { margin-top: var(--s2); font-size: var(--text-xs); line-height: var(--leading); }

@@ -19,7 +19,7 @@ import {
   TASK_STATUS_LABEL,
   type MilestoneStatus,
 } from '../lib/tracker'
-import { formatNim, shortAddress } from '../lib/units'
+import { shortAddress } from '../lib/units'
 import type { TeamAccess, TeamMember } from '../lib/api'
 
 const REWARD_STATUS_LABEL: Record<NonNullable<Task['reward']>['status'] & string, string> = {
@@ -36,16 +36,14 @@ function rewardLabel(reward: NonNullable<Task['reward']>): string {
   if (reward.workerAddress && reward.amountUsdc && reward.status) {
     return `${reward.amountUsdc} USDC · ${REWARD_STATUS_LABEL[reward.status]}`
   }
-  if (reward.amountLuna) return `${formatNim(reward.amountLuna)} NIM`
+  if (reward.amountLuna) return 'Legacy reward'
   return 'Reward'
 }
 
-function rewardLink(reward: NonNullable<Task['reward']>): string {
-  if (reward.escrowTaskId || reward.workerAddress) {
-    const hash = reward.releaseTransactionHash ?? reward.refundTransactionHash ?? reward.proofTransactionHash ?? reward.transactionHash
-    return `https://stellar.expert/explorer/testnet/tx/${hash}`
-  }
-  return `https://nimiq.watch/#${reward.transactionHash}`
+function rewardLink(reward: NonNullable<Task['reward']>): string | null {
+  if (!reward.escrowTaskId && !reward.workerAddress && !reward.amountUsdc && !reward.contractId) return null
+  const hash = reward.releaseTransactionHash ?? reward.refundTransactionHash ?? reward.proofTransactionHash ?? reward.transactionHash
+  return hash ? `https://stellar.expert/explorer/testnet/tx/${hash}` : null
 }
 
 function deadlinePassed(task: Task): boolean {
@@ -415,7 +413,8 @@ function claimReward(task: Task): void {
               <span v-if="teamMode && task.approvalStatus === 'approved'" class="badge badge--approved">Approved</span>
               <span v-if="teamMode && task.approvalStatus === 'changes_requested'" class="badge badge--blocked">Changes requested</span>
               <span v-if="task.dueDate" class="due" :class="{ 'due--late': isOverdue(task) }">{{ isOverdue(task) ? 'Overdue' : 'Due' }} {{ displayDate(task.dueDate) }}</span>
-              <a v-if="task.reward" class="badge badge--reward" :href="rewardLink(task.reward)" target="_blank" rel="noopener noreferrer" @click.stop>{{ rewardLabel(task.reward) }} ↗</a>
+              <a v-if="task.reward && rewardLink(task.reward)" class="badge badge--reward" :href="rewardLink(task.reward) ?? undefined" target="_blank" rel="noopener noreferrer" @click.stop>{{ rewardLabel(task.reward) }} ↗</a>
+              <span v-else-if="task.reward" class="badge badge--reward">{{ rewardLabel(task.reward) }}</span>
             </div>
             <div v-if="teamMode && task.reward?.openBounty && task.reward.status === 'funded'" class="task-proof"><strong>Open bounty:</strong> Any Editor can claim this task and add their Stellar address for the reward.</div>
             <div v-if="teamMode && task.reward?.status === 'proof_submitted' && task.reward.claimDeadline" class="task-proof"><strong>Claim deadline:</strong> {{ deadlineLabel(task) }}<template v-if="deadlinePassed(task)"> · Deadline passed</template></div>

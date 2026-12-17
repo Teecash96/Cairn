@@ -43,6 +43,8 @@ export interface Env {
   STELLAR_ESCROW_SECRET?: string
   /** Optional network passphrase. Defaults to Stellar testnet. */
   STELLAR_NETWORK_PASSPHRASE?: string
+  /** Set to 1 after a contract with owner-funded creation methods is deployed. */
+  STELLAR_OWNER_FUNDING_READY?: string
 
   /** Numbers arrive as strings; the config parser validates them. */
   DAILY_BUDGET: string

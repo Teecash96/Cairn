@@ -37,6 +37,7 @@ const emit = defineEmits<{
   copy: [url: string]
   reward: [address: string]
   'reward-open': []
+  'reward-plan': []
   'connect-stellar': []
   delete: []
   'open-track': []
@@ -76,7 +77,7 @@ function confirmRemove(member: TeamMember): void {
     <header class="team__intro">
       <p class="eyebrow">Team workspace</p>
       <h3 id="team-heading">Share the work, keep the brief private</h3>
-      <p class="muted">Invite a Nimiq wallet to the Track board. The PRD, flow, notes, priorities, and blockers stay with you.</p>
+      <p class="muted">Invite a wallet to the Track board. The PRD, flow, notes, priorities, and blockers stay with you.</p>
     </header>
 
     <div v-if="error" class="team-error" role="alert">{{ error }}</div>
@@ -105,11 +106,11 @@ function confirmRemove(member: TeamMember): void {
       <form class="member-form card" @submit.prevent="add">
         <div>
           <h4>Add a member</h4>
-          <p class="muted">Use the full Nimiq address. Choose Editor for anyone who will receive and submit tasks.</p>
+          <p class="muted">Use the full wallet address. Choose Editor for anyone who will receive and submit tasks.</p>
         </div>
         <label class="field">
           <span class="field__label">Wallet address</span>
-          <input v-model="address" class="input mono" inputmode="text" autocomplete="off" placeholder="NQ…" aria-describedby="team-address-help" />
+          <input v-model="address" class="input mono" inputmode="text" autocomplete="off" placeholder="Paste address" aria-describedby="team-address-help" />
         </label>
         <p id="team-address-help" class="faint">The member must open the invite with this wallet.</p>
         <label class="field">
@@ -173,12 +174,22 @@ function confirmRemove(member: TeamMember): void {
         </button>
       </div>
 
+      <div v-if="role === 'owner'" class="team-reward-plan card">
+        <div>
+          <strong>AI reward planner</strong>
+          <p class="muted">Suggest a USDC reward and mode for every open task. You review and edit each amount before funding.</p>
+        </div>
+        <button type="button" class="btn btn--secondary btn--sm" :disabled="loading || !completedTasks.some((task) => !task.rewarded && (task.fundable || task.openBounty))" @click="emit('reward-plan')">
+          {{ completedTasks.some((task) => !task.rewarded && (task.fundable || task.openBounty)) ? 'Suggest rewards' : 'Add an open task first' }}
+        </button>
+      </div>
+
       <div v-if="role === 'owner'" class="team-stellar card">
         <div>
           <strong>Your Stellar wallet</strong>
           <p class="muted">
-            <template v-if="stellarAddress">Connected: <span class="mono">{{ shortAddress(stellarAddress) }}</span>. You sign reward approvals and refunds in Freighter.</template>
-            <template v-else>Connect Freighter to sign reward approvals and refunds yourself. Without it, Cairn's service signer is the fallback.</template>
+            <template v-if="stellarAddress">Connected: <span class="mono">{{ shortAddress(stellarAddress) }}</span>. {{ escrowStatus?.ownerFunding ? 'You sign funding, approvals, and refunds from your wallet.' : 'You sign reward approvals and refunds in Freighter.' }}</template>
+            <template v-else>Connect Freighter to fund from your own wallet and sign approvals and refunds yourself. Without it, Cairn's service signer is the fallback.</template>
           </p>
           <p v-if="escrowStatus?.low" class="team-stellar__warn" role="status">
             Testnet escrow balance is {{ escrowStatus.balanceUsdc }} USDC (below {{ escrowStatus.minBalanceUsdc }} USDC). Top up the operator account before funding.
@@ -229,10 +240,10 @@ function confirmRemove(member: TeamMember): void {
 .team-assign > div { min-width: 0; }
 .team-assign p { margin-top: var(--s1); font-size: var(--text-xs); line-height: var(--leading); }
 .team-assign .btn { flex: 0 0 auto; }
-.team-bounty, .team-stellar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
-.team-bounty > div, .team-stellar > div { min-width: 0; }
-.team-bounty p, .team-stellar p { margin-top: var(--s1); font-size: var(--text-xs); line-height: var(--leading); overflow-wrap: anywhere; }
-.team-bounty .btn, .team-stellar .btn { flex: 0 0 auto; }
+.team-bounty, .team-reward-plan, .team-stellar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.team-bounty > div, .team-reward-plan > div, .team-stellar > div { min-width: 0; }
+.team-bounty p, .team-reward-plan p, .team-stellar p { margin-top: var(--s1); font-size: var(--text-xs); line-height: var(--leading); overflow-wrap: anywhere; }
+.team-bounty .btn, .team-reward-plan .btn, .team-stellar .btn { flex: 0 0 auto; }
 .team-stellar__warn { color: var(--danger); }
 .team-stellar__balance { color: var(--text-muted); }
 .team-danger { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); }
@@ -241,6 +252,6 @@ function confirmRemove(member: TeamMember): void {
 @media (max-width: 28rem) {
   .member-row { align-items: flex-start; flex-direction: column; }
   .member-row__actions { align-self: stretch; justify-content: flex-end; }
-  .team-assign, .team-bounty, .team-stellar { align-items: stretch; flex-direction: column; }
+  .team-assign, .team-bounty, .team-reward-plan, .team-stellar { align-items: stretch; flex-direction: column; }
 }
 </style>

@@ -148,6 +148,64 @@ export interface EscrowStatus {
   balanceUsdc: string
   low: boolean
   minBalanceUsdc: string
+  ownerFunding: boolean
+}
+
+export interface PublicEscrowTask {
+  contractId: string
+  escrowTaskId: string
+  teamId: string
+  teamName: string
+  taskId: string
+  taskText: string
+  milestoneTitle: string
+  amountUsdc: string
+  tokenAddress: string
+  status: 'funded' | 'proof_submitted' | 'released' | 'refunded'
+  openBounty: boolean
+  workerAddress?: string
+  ownerAddress?: string
+  proofHash?: string
+  transactionHash: string
+  proofTransactionHash?: string
+  releaseTransactionHash?: string
+  refundTransactionHash?: string
+  claimDeadline?: number
+  updatedAt: number
+}
+
+export interface DeliveryEntry {
+  teamId: string
+  teamName: string
+  taskId: string
+  taskText: string
+  milestoneTitle: string
+  workerAddress: string
+  amountUsdc: string
+  tokenAddress: string
+  proofHash: string
+  proofTransactionHash: string
+  releaseTransactionHash: string
+  escrowTaskId: string
+  contractId: string
+  releasedAt: number
+}
+
+export interface PublicHistory {
+  kind: 'worker' | 'team'
+  id: string
+  deliveries: DeliveryEntry[]
+  count: number
+  totalUsdc: string
+}
+
+export interface RewardSuggestion {
+  taskId: string
+  taskText: string
+  milestoneTitle: string
+  suggestedUsdc: string
+  mode: 'assigned' | 'open_bounty'
+  reason: string
 }
 
 export interface EscrowTrustline {
@@ -316,7 +374,7 @@ async function request<T>(
 ): Promise<T> {
   const { timeoutMs = TIMEOUT_MS.default, auth = false, ...options } = init
 
-  if (auth && !authToken) throw new ApiError('auth_required', 'Sign in with your Nimiq wallet first.', 401)
+  if (auth && !authToken) throw new ApiError('auth_required', 'Sign in with your wallet first.', 401)
 
   // AbortSignal.timeout is not in every WebView; fall back to a manual controller.
   const controller = new AbortController()
@@ -539,6 +597,8 @@ export function recordTeamReward(teamId: string, body: {
   ownerAddress?: string
   bounty?: boolean
   revision: number
+  signedXdr?: string
+  preparedHash?: string
 }): Promise<TeamResult> {
   return request<TeamResult>(`/team/${encodeURIComponent(teamId)}/rewards`, {
     method: 'POST',
@@ -546,6 +606,45 @@ export function recordTeamReward(teamId: string, body: {
     timeoutMs: TIMEOUT_MS.team,
     auth: true,
   })
+}
+
+/** Prepare a funding transaction for the owner's Freighter wallet to sign. */
+export function prepareTeamReward(teamId: string, body: {
+  taskId: string
+  recipient: string
+  workerAddress?: string
+  amountUsdc: string
+  tokenAddress?: string
+  ownerAddress: string
+  bounty?: boolean
+  revision: number
+}): Promise<{ xdr: string; hash: string; token: string }> {
+  return request<{ xdr: string; hash: string; token: string }>(`/team/${encodeURIComponent(teamId)}/rewards/prepare`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    timeoutMs: TIMEOUT_MS.team,
+    auth: true,
+  })
+}
+
+/** Ask the AI planner to suggest a reward and mode for every unfunded task. */
+export function suggestTeamRewards(teamId: string): Promise<{ suggestions: RewardSuggestion[] }> {
+  return request<{ suggestions: RewardSuggestion[] }>(`/team/${encodeURIComponent(teamId)}/rewards/suggest`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+    timeoutMs: TIMEOUT_MS.generate,
+    auth: true,
+  })
+}
+
+/** Public list of escrow tasks for the escrow status page. */
+export function getEscrowTasks(): Promise<{ tasks: PublicEscrowTask[] }> {
+  return request<{ tasks: PublicEscrowTask[] }>('/escrow/tasks')
+}
+
+/** Public builder or team delivery history built from released proof receipts. */
+export function getPublicHistory(scope: 'worker' | 'team', id: string): Promise<PublicHistory> {
+  return request<PublicHistory>(`/history/${scope}/${encodeURIComponent(id)}`)
 }
 
 export function deleteTeamWorkspace(teamId: string): Promise<{ deleted: true }> {

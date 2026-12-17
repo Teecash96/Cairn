@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { shortAddress } from '../lib/units'
 import { checkEscrowTrustline, type EscrowStatus } from '../lib/api'
+import TrustlineHelp from './TrustlineHelp.vue'
 
 const props = defineProps<{
   /** Nimiq address of the teammate who will receive the reward. Empty for an open bounty. */
@@ -14,6 +15,8 @@ const props = defineProps<{
   error?: string | null
   escrowStatus?: EscrowStatus | null
   stellarAddress?: string | null
+  initialTaskId?: string
+  initialAmount?: string
 }>()
 
 const emit = defineEmits<{
@@ -28,8 +31,8 @@ const emit = defineEmits<{
   close: []
 }>()
 
-const taskId = ref(props.tasks[0]?.id ?? '')
-const amount = ref('1')
+const taskId = ref(props.initialTaskId && props.tasks.some((task) => task.id === props.initialTaskId) ? props.initialTaskId : (props.tasks[0]?.id ?? ''))
+const amount = ref(props.initialAmount || '1')
 const workerAddress = ref('')
 const tokenAddress = ref('')
 const select = ref<HTMLSelectElement | null>(null)
@@ -42,9 +45,11 @@ const balanceUsdc = computed(() => {
   const value = raw === undefined ? Number.NaN : Number(raw)
   return Number.isFinite(value) ? value : null
 })
-const insufficient = computed(() => amountValid.value && balanceUsdc.value !== null && Number(amount.value) > balanceUsdc.value)
-const lowBalance = computed(() => Boolean(props.escrowStatus?.low))
+const ownerFunds = computed(() => Boolean(props.escrowStatus?.ownerFunding && props.stellarAddress))
+const insufficient = computed(() => !ownerFunds.value && amountValid.value && balanceUsdc.value !== null && Number(amount.value) > balanceUsdc.value)
+const lowBalance = computed(() => !ownerFunds.value && Boolean(props.escrowStatus?.low))
 const trustline = ref<'idle' | 'checking' | 'ok' | 'missing' | 'error'>('idle')
+const trustlineToken = computed(() => tokenAddress.value.trim() || undefined)
 let trustlineTimer: ReturnType<typeof setTimeout> | undefined
 let trustlineSeq = 0
 
@@ -85,7 +90,11 @@ onBeforeUnmount(resetTrustline)
       <p v-if="bounty" class="muted">The reward goes into the Cairn escrow contract on Stellar. Any team Editor can claim this unassigned task, enter their Stellar address, submit proof, and get paid when you approve.</p>
       <p v-else class="muted">The reward goes into the Cairn escrow contract on Stellar. It is released to the Stellar address you enter for {{ recipient ? shortAddress(recipient) : 'the teammate' }} only after the proof is submitted and you approve it.</p>
 
-      <p v-if="escrowStatus && (lowBalance || escrowStatus)" class="reward-balance" :class="{ 'reward-balance--low': lowBalance || insufficient }">
+      <p v-if="ownerFunds" class="reward-signer">
+        <strong>Owner-funded escrow:</strong> you will sign this funding transaction in Freighter. The reward moves directly from your Stellar wallet into the escrow contract. Your wallet needs enough testnet USDC and a little XLM for fees.
+      </p>
+
+      <p v-if="escrowStatus && !ownerFunds && (lowBalance || escrowStatus)" class="reward-balance" :class="{ 'reward-balance--low': lowBalance || insufficient }">
         <template v-if="insufficient">Cairn's testnet escrow balance is {{ escrowStatus.balanceUsdc }} USDC. That is less than this reward. Top up the operator account before funding.</template>
         <template v-else-if="lowBalance">Cairn's testnet escrow balance is {{ escrowStatus.balanceUsdc }} USDC. It is below the {{ escrowStatus.minBalanceUsdc }} USDC safety line.</template>
         <template v-else>Cairn's testnet escrow balance: {{ escrowStatus.balanceUsdc }} USDC.</template>
@@ -110,6 +119,7 @@ onBeforeUnmount(resetTrustline)
         <span class="faint">The reward is paid to this Stellar wallet when you approve the proof or after the claim deadline. The wallet must hold a trustline for the reward asset (add testnet USDC in Freighter first).</span>
         <span v-if="trustline === 'checking'" class="faint" role="status">Checking this wallet’s trustline on Stellar…</span>
         <span v-else-if="trustline === 'missing'" class="reward-error" role="alert">This Stellar wallet has no trustline for the reward token yet. Ask the teammate to add the token trustline in Freighter before you fund. No funds were moved.</span>
+        <TrustlineHelp v-if="trustline === 'missing'" :token="trustlineToken" />
         <span v-else-if="trustline === 'error'" class="faint">Could not check the trustline now. Cairn checks it again before funding.</span>
       </label>
       <label class="field">
@@ -118,10 +128,12 @@ onBeforeUnmount(resetTrustline)
         <span class="faint">Enter a Stellar asset contract to pay a different token for this task. Supports any Stellar asset.</span>
         <span v-if="!tokenValid" class="reward-error">Use a valid Stellar contract address (C…).</span>
       </label>
-      <p v-if="!bounty && stellarAddress" class="reward-signer">
-        <strong>Your Stellar wallet:</strong> <span class="mono">{{ shortAddress(stellarAddress) }}</span>. You sign approval and refund in Freighter. If you disconnect it, Cairn's service signer is the fallback.
+      <p v-if="stellarAddress" class="reward-signer">
+        <strong>Your Stellar wallet:</strong> <span class="mono">{{ shortAddress(stellarAddress) }}</span>.
+        {{ ownerFunds ? 'You sign the funding, approval, and refund in Freighter.' : 'You sign approval and refund in Freighter. If you disconnect it, Cairn\'s service signer is the fallback.' }}
       </p>
-      <p v-else-if="!bounty" class="reward-signer muted">No Stellar wallet connected. Cairn's service signer will approve and refund this reward. Connect Freighter in Team to sign them yourself.</p>
+      <p v-else-if="!bounty" class="reward-signer muted">No Stellar wallet connected. Cairn's service signer will fund, approve, and refund this reward. Connect Freighter in Team to sign them yourself.</p>
+      <p v-else class="reward-signer muted">No Stellar wallet connected. Cairn's service signer will fund and manage this bounty. Connect Freighter in Team to fund from your own wallet.</p>
 
       <p v-if="status" class="reward-status" role="status"><span class="payment-spinner" aria-hidden="true" />{{ status }}</p>
       <p v-if="error" class="reward-error" role="alert">{{ error }}</p>
@@ -133,7 +145,7 @@ onBeforeUnmount(resetTrustline)
         :aria-busy="busy"
         @click="emit('send', { taskId, amountUsdc: amount.trim(), workerAddress: workerAddress.trim(), ownerAddress: stellarAddress ?? '', tokenAddress: tokenAddress.trim(), bounty: Boolean(bounty) })"
       >
-        {{ busy ? 'Funding the escrow on Stellar…' : bounty ? `Fund ${amount || '0'} USDC bounty` : `Fund ${amount || '0'} USDC reward` }}
+        {{ busy ? 'Funding the escrow on Stellar…' : ownerFunds ? (bounty ? `Sign & fund ${amount || '0'} USDC bounty` : `Sign & fund ${amount || '0'} USDC reward`) : bounty ? `Fund ${amount || '0'} USDC bounty` : `Fund ${amount || '0'} USDC reward` }}
       </button>
       <button type="button" class="btn btn--ghost btn--block" :disabled="busy" @click="emit('close')">Not now</button>
     </section>
