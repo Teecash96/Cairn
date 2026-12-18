@@ -152,6 +152,9 @@ session (original build) and no payment wall.
 
 Sign-in is still the original Nimiq wallet flow. The new Stellar reward flow is
 described in [Stellar USDC task reward escrow](#stellar-usdc-task-reward-escrow).
+Freighter, the desktop browser extension for Stellar owner wallets, needs a
+desktop browser. On phones, the Team panel explains that Cairn's service signer
+handles funding, approvals, and refunds.
 
 1. Describe the idea in your own words. One field is required.
 2. Tap **Generate plan**. In Nimiq Pay, Cairn asks the injected wallet to connect

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { shortAddress } from '../lib/units'
 import type { EscrowStatus, TeamMember, TeamRole } from '../lib/api'
 
@@ -49,6 +49,12 @@ const address = ref('')
 const memberRole = ref<TeamRole>('editor')
 const confirming = ref<string | null>(null)
 const confirmingDelete = ref(false)
+// Freighter is a desktop browser extension. On phones, show the service-signer
+// fallback instead of a button that cannot connect.
+const compactDevice = ref(false)
+onMounted(() => {
+  compactDevice.value = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 640
+})
 
 function add(): void {
   const value = address.value.trim()
@@ -189,6 +195,7 @@ function confirmRemove(member: TeamMember): void {
           <strong>Your Stellar wallet</strong>
           <p class="muted">
             <template v-if="stellarAddress">Connected: <span class="mono">{{ shortAddress(stellarAddress) }}</span>. {{ escrowStatus?.ownerFunding ? 'You sign funding, approvals, and refunds from your wallet.' : 'You sign reward approvals and refunds in Freighter.' }}</template>
+            <template v-else-if="compactDevice">Freighter is a desktop browser extension. On a phone, Cairn's service signer handles funding, approvals, and refunds. To fund from your own wallet, open Cairn in a desktop browser with Freighter.</template>
             <template v-else>Connect Freighter to fund from your own wallet and sign approvals and refunds yourself. Without it, Cairn's service signer is the fallback.</template>
           </p>
           <p v-if="escrowStatus?.low" class="team-stellar__warn" role="status">
@@ -196,7 +203,8 @@ function confirmRemove(member: TeamMember): void {
           </p>
           <p v-else-if="escrowStatus" class="team-stellar__balance">Testnet escrow balance: {{ escrowStatus.balanceUsdc }} USDC</p>
         </div>
-        <button v-if="!stellarAddress" type="button" class="btn btn--secondary btn--sm" :disabled="loading" @click="emit('connect-stellar')">Connect Freighter</button>
+        <button v-if="!stellarAddress && !compactDevice" type="button" class="btn btn--secondary btn--sm" :disabled="loading" @click="emit('connect-stellar')">Connect Freighter</button>
+        <span v-else-if="!stellarAddress" class="badge">Service signer</span>
         <span v-else class="badge badge--accent">Connected</span>
       </div>
 
