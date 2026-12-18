@@ -379,6 +379,17 @@ test('records a funded USDC escrow reward and tracks proof and release status', 
     (error: unknown) => error instanceof TeamError && error.code === 'forbidden',
   )
 
+  // Once proof is on Stellar, the owner cannot return the task and the editor
+  // cannot submit again, so the recorded proof hash always matches the receipt.
+  await assert.rejects(
+    () => updateTeamTask(testEnv, created.teamId, owner, taskId, 'return', { note: 'Please change the work' }, 'https://cairn.example'),
+    (error: unknown) => error instanceof TeamError && error.code === 'conflict',
+  )
+  await assert.rejects(
+    () => updateTeamTask(testEnv, created.teamId, member, taskId, 'submit', { note: 'Updated proof' }, 'https://cairn.example'),
+    (error: unknown) => error instanceof TeamError && error.code === 'conflict',
+  )
+
   // Only the owner can mark the released state, and only after a proof.
   await assert.rejects(
     () => updateTeamTask(testEnv, created.teamId, member, taskId, 'approve', {

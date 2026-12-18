@@ -5,6 +5,7 @@
 - Add owner-funded Stellar escrow, per-reward contract routing so existing tasks and proof receipts stay usable after a contract deploy, and a tested owner-funded testnet contract. The live Worker keeps `STELLAR_OWNER_FUNDING_READY=0` until the rollout plan is run.
 - Add a public escrow status page, builder and team delivery history, and public escrow/history API routes.
 - Add an embeddable verified-delivery SVG badge and Markdown snippet on builder history pages.
+- Block task return and resubmit after an escrow proof is recorded on Stellar, so the receipt always matches the final work.
 - Add an AI reward planner that suggests rewards and assigned or open-bounty mode for unfunded tasks.
 - Add wallet inbox escrow reminders and a one-click claim-after-deadline action.
 - Add trustline setup help and pre-claim trustline warnings.
