@@ -426,12 +426,13 @@ function claimReward(task: Task): void {
                 <option v-for="member in assignableMembers" :key="member.address" :value="member.address">{{ shortAddress(member.address) }}</option>
               </select>
               <span v-else-if="teamRole === 'owner'" class="assignment-empty muted">Add an Editor to assign this task.</span>
-              <button v-if="teamRole === 'editor' && task.assignee === teamAddress.replace(/\s+/g, '').toUpperCase() && task.approvalStatus !== 'pending' && task.approvalStatus !== 'approved'" type="button" class="btn btn--secondary btn--sm" :disabled="teamBusy" @click="submitTask(task)">Submit work</button>
+              <button v-if="teamRole === 'editor' && task.assignee === teamAddress.replace(/\s+/g, '').toUpperCase() && task.approvalStatus !== 'pending' && task.approvalStatus !== 'approved' && !(task.reward?.escrowTaskId && task.reward.status && task.reward.status !== 'funded')" type="button" class="btn btn--secondary btn--sm" :disabled="teamBusy" @click="submitTask(task)">Submit work</button>
               <button v-if="teamRole === 'editor' && task.reward?.openBounty && task.reward.status === 'funded' && !task.assignee" type="button" class="btn btn--primary btn--sm" :disabled="teamBusy" @click="claimBounty(task)">Claim bounty</button>
               <button v-if="task.reward?.status === 'proof_submitted' && deadlinePassed(task) && (teamRole === 'owner' || task.assignee === teamAddress.replace(/\s+/g, '').toUpperCase())" type="button" class="btn btn--primary btn--sm" :disabled="teamBusy" @click="claimReward(task)">Claim reward</button>
               <template v-if="teamRole === 'owner' && task.approvalStatus === 'pending'">
                 <button type="button" class="btn btn--primary btn--sm" :disabled="teamBusy" @click="emit('team-task', task.id, 'approve')">Approve</button>
-                <button type="button" class="btn btn--secondary btn--sm" :disabled="teamBusy" @click="returnTask(task)">Return</button>
+                <button v-if="task.reward?.status !== 'proof_submitted'" type="button" class="btn btn--secondary btn--sm" :disabled="teamBusy" @click="returnTask(task)">Return</button>
+                <span v-else class="assignment-empty muted">Proof is on Stellar. Approve it, or let the claim deadline pass.</span>
               </template>
               <button
                 v-if="teamRole === 'owner' && task.assignee && !task.reward && task.status !== 'done' && task.approvalStatus !== 'approved'"
