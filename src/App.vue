@@ -76,7 +76,7 @@ import { createExamplePlan } from './lib/example'
 import { stubGenerate, stubRefinement } from './lib/stub'
 import { forgetTeamRoute, listTeamRoutes, rememberTeamRoute, type TeamRoute } from './lib/team-library'
 import { buildWalletInbox } from './lib/inbox'
-import { connectStellarWallet, signStellarTransaction } from './lib/stellar'
+import { connectStellarWallet, signStellarTransaction, stellarWalletAvailable } from './lib/stellar'
 
 type View = 'new' | 'workspace' | 'library'
 type Tone = 'info' | 'success' | 'error'
@@ -223,6 +223,10 @@ async function connectIdentity(): Promise<void> {
 }
 
 async function connectStellarIdentity(): Promise<void> {
+  if (!stellarWalletAvailable()) {
+    notify('Stellar sign-in needs the Freighter extension in a desktop browser. On mobile, connect a Nimiq wallet instead.', 'info')
+    return
+  }
   const address = await session.connectStellar()
   if (address) {
     teamError.value = null
