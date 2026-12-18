@@ -44,6 +44,7 @@ Do these steps in order. Do not switch the contract ID before the Worker code th
 ### 1. Prepare
 
 - Run `npm run check`, contract `cargo test`, and the WASM release build.
+- Fetch the new contract's WASM and compare its SHA-256 hash with the local release build (`bd8ba1536d8db893757971ae1b78ee5f42b8370f9f2202ac8a044029e4b97591`). See [check a deployed contract](../contracts/task-escrow/README.md#check-a-deployed-contract-against-the-source).
 - Back up the operator key with `scripts/backup-operator-key.sh` and keep the backup off this machine.
 - Check the operator has testnet XLM for fees, a trustline for the test USDC asset, and enough test USDC.
 - Confirm a current public proof receipt returns `"verified": true` and its old `contractId`.
