@@ -32,6 +32,7 @@ import {
 import { renderBuilderBadge } from './badge'
 import { readDeliveryHistory, readEscrowEntries, syncPublicIndex } from './public-index'
 import { applyPageMeta, publicPageMeta } from './public-meta'
+import { runEscrowMaintenance } from './maintenance'
 import { suggestRewardsWithGemini } from './rewards'
 import { clampPlan, isInvalid, readPlanInput } from './shape'
 import { createShare, publicPlan, readShare, revokeShare } from './share'
@@ -1145,7 +1146,8 @@ function reportOperation(request: Request, response: Response, startedAt: number
   }))
 }
 
-export default { async fetch(request: Request, env: Env): Promise<Response> {
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
   const startedAt = Date.now()
   try {
     const response = await route(env, request)
@@ -1161,4 +1163,23 @@ export default { async fetch(request: Request, env: Env): Promise<Response> {
     if (operation) console.error(JSON.stringify({ event: 'cairn_operation_failed', operation, durationMs: Date.now() - startedAt }))
     throw error
   }
-} }
+  },
+  async scheduled(_controller: unknown, env: Env): Promise<void> {
+    try {
+      const result = await runEscrowMaintenance(env)
+      if (result.claimed.length || result.refreshed.length || result.failed.length) {
+        console.info(JSON.stringify({
+          event: 'cairn_maintenance',
+          claimed: result.claimed.length,
+          refreshed: result.refreshed.length,
+          failed: result.failed.length,
+        }))
+      }
+    } catch (error) {
+      console.error(JSON.stringify({
+        event: 'cairn_maintenance_failed',
+        reason: error instanceof Error ? error.name : 'unknown',
+      }))
+    }
+  },
+}
