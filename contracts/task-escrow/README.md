@@ -77,6 +77,21 @@ cargo build --target wasm32v1-none --release
 
 The WASM file is at `target/wasm32v1-none/release/task_escrow.wasm`.
 
+CI runs `cargo test --locked` and the release WASM build on every pull request. It prints the SHA-256 hash of the WASM to the job summary and uploads the WASM file as an artifact.
+
+## Check a deployed contract against the source
+
+Fetch the deployed WASM and compare its hash with a local release build:
+
+```sh
+cargo build --locked --target wasm32v1-none --release
+sha256sum target/wasm32v1-none/release/task_escrow.wasm
+stellar contract fetch --id <CONTRACT_ID> --network testnet --out-file /tmp/deployed-task-escrow.wasm
+sha256sum /tmp/deployed-task-escrow.wasm
+```
+
+The two hashes match when the deployed bytecode comes from the same source and Rust toolchain. The same commands work on Linux with `sha256sum` or macOS with `shasum -a 256`.
+
 ## Deploy to testnet
 
 These steps use the [Stellar CLI](https://developers.stellar.org/docs/tools/cli/stellar-cli).
