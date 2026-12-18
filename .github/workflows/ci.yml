@@ -31,6 +31,35 @@ jobs:
           PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: 120000
       - run: npm run test:e2e
 
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: contracts/task-escrow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: contracts/task-escrow -> target
+      - run: cargo test --locked
+      - run: cargo build --release --locked --target wasm32v1-none
+      - name: Record WASM hash
+        run: |
+          sha256sum target/wasm32v1-none/release/task_escrow.wasm | tee wasm.sha256
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat wasm.sha256 >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: task-escrow-wasm
+          path: |
+            contracts/task-escrow/target/wasm32v1-none/release/task_escrow.wasm
+            contracts/task-escrow/wasm.sha256
+
   deploy:
     if: github.event_name != 'pull_request'
     needs: validate

@@ -152,6 +152,9 @@ session (original build) and no payment wall.
 
 Sign-in is still the original Nimiq wallet flow. The new Stellar reward flow is
 described in [Stellar USDC task reward escrow](#stellar-usdc-task-reward-escrow).
+Freighter, the desktop browser extension for Stellar owner wallets, needs a
+desktop browser. On phones, the Team panel explains that Cairn's service signer
+handles funding, approvals, and refunds.
 
 1. Describe the idea in your own words. One field is required.
 2. Tap **Generate plan**. In Nimiq Pay, Cairn asks the injected wallet to connect
@@ -568,7 +571,7 @@ inspection.
 - **Worker:** calls the contract through `@stellar/stellar-sdk` on Soroban testnet RPC. It supports Freighter preparation and signed submission for owner-funded creation, approve, and refund (with a stored prepared-hash check), operator fallback, open bounty claims, proof deadlines, per-task tokens, token/operator status, public proof receipts, public escrow and delivery history indexes, AI reward suggestions, usage events, and clear trustline/state errors.
 - **Task board and sheets:** show reward status badges, escrow links, claim deadlines, open bounty claim buttons, claim-after-deadline buttons, low-balance warnings, Freighter connection status, optional token address, trustline setup help, pre-claim trustline warnings, an AI reward planner, and public proof receipt, escrow, and delivery history pages.
 - **Live testnet flows (deployed site, mobile viewport):** see the plain status paragraph above and the transaction table. The flows covered Freighter-signed refund, open bounty funding and proof, assigned reward release after approval, public receipt verification, usage counts, and a no-trustline claim warning that blocked the claim before any request was sent.
-- **Checks that pass:** `npm run check` (typecheck, tests, secret scan, dependency audit, build), `npm run test:e2e`, and contract `cargo test` (20 tests) plus the WASM release build.
+- **Checks that pass:** `npm run check` (typecheck, tests, secret scan, dependency audit, build), `npm run test:e2e`, and contract `cargo test` (20 tests) plus the WASM release build. CI runs the contract tests and release WASM build on every pull request, prints the WASM SHA-256 hash in the job summary, and uploads the WASM as an artifact.
 - **Original Cairn features:** plans, Today, Track, team workspaces, sign-in, and public shares still work as before. Existing NIM reward records still display.
 
 ### What is unfinished
