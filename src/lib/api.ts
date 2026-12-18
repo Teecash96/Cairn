@@ -214,6 +214,17 @@ export interface EscrowTrustline {
   trusted: boolean
 }
 
+export interface TestFundsResult {
+  address: string
+  network: 'testnet'
+  xlmFunded: boolean
+  trustline: boolean
+  usdcSent: boolean
+  amountUsdc: string
+  transactionHash?: string
+  message: string
+}
+
 export interface ProofReceipt {
   teamId: string
   teamName: string
@@ -661,6 +672,15 @@ export function checkEscrowTrustline(address: string, token?: string): Promise<E
   const params = new URLSearchParams({ address })
   if (token) params.set('token', token)
   return request<EscrowTrustline>(`/escrow/trustline?${params.toString()}`, { auth: true })
+}
+
+/** On testnet, add free XLM with Friendbot and send 10 test USDC when the trustline exists. */
+export function getTestFunds(address: string): Promise<TestFundsResult> {
+  return request<TestFundsResult>('/escrow/test-funds', {
+    method: 'POST',
+    body: JSON.stringify({ address }),
+    auth: true,
+  })
 }
 
 /** Prepare an approval or refund transaction for the user's own Stellar wallet to sign. */

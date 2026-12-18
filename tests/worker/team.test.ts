@@ -681,3 +681,28 @@ test('owner deletion revokes team access and permits a fresh workspace', async (
   }, 'https://cairn.example')
   assert.notEqual(recreated.teamId, created.teamId)
 })
+
+test('test funds route requires a session, validates the address, and fails when escrow is unconfigured', async () => {
+  const kv = new MemoryKV()
+  const testEnv = env(kv)
+  const target = Keypair.random().publicKey()
+  const noAuth = await worker.fetch(new Request('https://cairn.example/api/escrow/test-funds', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address: target }),
+  }), testEnv)
+  assert.equal(noAuth.status, 401)
+
+  const sessionToken = 'sessiontoken'.repeat(4)
+  await kv.put(`auth:session:${sessionToken}`, JSON.stringify({
+    address: address(50), createdAt: Date.now(), expiresAt: Date.now() + 60_000,
+  }))
+  const headers = { 'content-type': 'application/json', authorization: `Bearer ${sessionToken}` }
+  const bad = await worker.fetch(new Request('https://cairn.example/api/escrow/test-funds', {
+    method: 'POST', headers, body: JSON.stringify({ address: 'bad' }),
+  }), testEnv)
+  assert.equal(bad.status, 400)
+  const unconfigured = await worker.fetch(new Request('https://cairn.example/api/escrow/test-funds', {
+    method: 'POST', headers, body: JSON.stringify({ address: target }),
+  }), testEnv)
+  assert.equal(unconfigured.status, 503)
+  assert.equal((await unconfigured.json() as { error: string }).error, 'escrow_failed')
+})

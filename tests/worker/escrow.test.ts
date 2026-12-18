@@ -10,6 +10,7 @@ import {
   escrowRpcFailure,
   EscrowError,
   formatStroops,
+  getTestFunds,
   isValidStellarAddress,
   parseUsdc,
   prepareEscrowFunding,
@@ -282,4 +283,15 @@ test('reports a network failure as an escrow error', async () => {
   } finally {
     globalThis.fetch = originalFetch
   }
+})
+
+test('test funds are testnet-only and validate the Stellar address', async () => {
+  await assert.rejects(
+    () => getTestFunds(escrowEnv(), 'not-an-address'),
+    (error: unknown) => error instanceof EscrowError && error.status === 400,
+  )
+  await assert.rejects(
+    () => getTestFunds(escrowEnv({ STELLAR_NETWORK_PASSPHRASE: 'Public Global Stellar Network ; September 2015' }), Keypair.random().publicKey()),
+    (error: unknown) => error instanceof EscrowError && error.status === 403,
+  )
 })
