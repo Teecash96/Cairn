@@ -68,6 +68,20 @@ test('indexes escrow tasks and released delivery history for public pages', asyn
   assert.equal((await historyResponse.json() as { count: number }).count, 1)
   const badHistory = await worker.fetch(new Request('https://cairn.example/api/history/worker/not-an-address'), testEnv)
   assert.equal(badHistory.status, 400)
+
+  const badgeResponse = await worker.fetch(new Request(`https://cairn.example/badge/builder/${workerAddress}.svg`), testEnv)
+  assert.equal(badgeResponse.status, 200)
+  assert.equal(badgeResponse.headers.get('content-type'), 'image/svg+xml; charset=utf-8')
+  assert.equal(badgeResponse.headers.get('cache-control'), 'public, max-age=60')
+  assert.equal(badgeResponse.headers.get('cross-origin-resource-policy'), 'cross-origin')
+  assert.match(await badgeResponse.text(), /1 delivery · 5 USDC/)
+
+  const emptyBadge = await worker.fetch(new Request(`https://cairn.example/badge/builder/${Keypair.random().publicKey()}.svg`), testEnv)
+  assert.equal(emptyBadge.status, 200)
+  assert.match(await emptyBadge.text(), /no deliveries yet/)
+
+  const badBadge = await worker.fetch(new Request(`https://cairn.example/badge/builder/G${'A'.repeat(55)}.svg`), testEnv)
+  assert.equal(badBadge.status, 404)
 })
 
 test('escrow explorer and history pages rewrite to the app shell', async () => {
