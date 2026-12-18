@@ -6,6 +6,8 @@
 - Add a public escrow status page, builder and team delivery history, and public escrow/history API routes.
 - Add an embeddable verified-delivery SVG badge and Markdown snippet on builder history pages.
 - Block task return and resubmit after an escrow proof is recorded on Stellar, so the receipt always matches the final work.
+- Add a clear mobile fallback in the Team panel: Freighter needs a desktop browser, and Cairn's service signer handles funding, approvals, and refunds on a phone.
+- Run the escrow contract tests and release WASM build in CI, publish the WASM hash, and document how to compare a deployed contract with the source.
 - Add an AI reward planner that suggests rewards and assigned or open-bounty mode for unfunded tasks.
 - Add wallet inbox escrow reminders and a one-click claim-after-deadline action.
 - Add trustline setup help and pre-claim trustline warnings.
