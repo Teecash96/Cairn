@@ -323,7 +323,7 @@ export class ApiError extends Error {
   }
 }
 
-const BASE: string = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/+$/, '') ?? ''
+const BASE: string = (import.meta.env?.VITE_API_BASE as string | undefined)?.replace(/\/+$/, '') ?? ''
 
 // Sessions are deliberately memory-only. A short-lived bearer token is safer
 // here than a persistent cookie because the mini app has no account system and

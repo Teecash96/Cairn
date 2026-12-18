@@ -57,7 +57,7 @@ let bootPromise: Promise<void> | null = null
 
 /** Synthetic address used in preview mode so the whole flow stays walkable. */
 const PREVIEW_ADDRESS = 'NQ07 0000 0000 0000 0000 0000 0000 0000 PRVW'
-const localPreview = import.meta.env.DEV && !import.meta.env.VITE_API_BASE
+const localPreview = Boolean(import.meta.env?.DEV) && !import.meta.env?.VITE_API_BASE
 
 export function useSession() {
   async function boot(): Promise<void> {
