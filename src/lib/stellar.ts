@@ -79,17 +79,6 @@ export async function connectStellarWallet(): Promise<string> {
   return address
 }
 
-function toBase64(value: unknown): string | null {
-  if (typeof value === 'string') return value
-  if (value instanceof Uint8Array) {
-    let binary = ''
-    for (const byte of value) binary += String.fromCharCode(byte)
-    return btoa(binary)
-  }
-  if (value instanceof ArrayBuffer) return toBase64(new Uint8Array(value))
-  return null
-}
-
 /** Result of Freighter's SEP-53 message signing. */
 export interface StellarSignedMessage {
   signedMessage: string
@@ -108,25 +97,14 @@ export async function signStellarMessage(
   if (!wallet.signMessage) {
     throw new Error('Freighter is not available to sign this message.')
   }
-  const raw = await wallet.signMessage(message, options) as unknown
+  const raw = await wallet.signMessage(message, options)
   if (raw && typeof raw === 'object') {
-    const record = raw as Record<string, unknown>
-    if (record.error) {
-      throw new Error(errorText(record.error) ?? 'Freighter rejected the signature.')
+    if (raw.error) {
+      throw new Error(errorText(raw.error) ?? 'Freighter rejected the signature.')
     }
-    const signedValue =
-      record.signedMessage ?? record.signature ?? record.signedBlob ?? record.signedMessageBase64
-    const signerValue =
-      record.signerAddress ?? record.address ?? record.signer ?? record.publicKey
-    const signedMessage = toBase64(signedValue)
-    const signerAddress = typeof signerValue === 'string' ? signerValue : null
-    if (signedMessage && signerAddress) {
-      return { signedMessage, signerAddress }
+    if (typeof raw.signedMessage === 'string' && typeof raw.signerAddress === 'string') {
+      return { signedMessage: raw.signedMessage, signerAddress: raw.signerAddress }
     }
-  }
-  if (typeof raw === 'string') {
-    const signerAddress = options?.address
-    if (signerAddress) return { signedMessage: raw, signerAddress }
   }
   throw new Error('Freighter did not return a signed message.')
 }
