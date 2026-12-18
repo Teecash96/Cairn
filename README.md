@@ -407,6 +407,8 @@ contract ID) and `STELLAR_ESCROW_SECRET` (the testnet operator secret key) in
 `.dev.vars`. Without them, funding a reward fails with `escrow_failed` (HTTP
 503). The rest of the app still works.
 
+Mobile browsers without Freighter can use WalletConnect when `VITE_WALLETCONNECT_PROJECT_ID` is set. Without it, Cairn keeps the Nimiq fallback. See `.env.example`.
+
 In a production build, Chrome uses Nimiq Hub for real wallet authentication.
 Only a local Vite preview with no `VITE_API_BASE` uses a synthetic wallet
 and an obviously-labelled placeholder plan. This keeps local UI work walkable

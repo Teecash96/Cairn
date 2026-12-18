@@ -18,6 +18,7 @@ import CairnMark from './CairnMark.vue'
 import type { PlanInput } from '../lib/plan'
 import { SAMPLE_TEMPLATE } from '../lib/example'
 import { shortAddress } from '../lib/units'
+import { stellarWalletAvailable } from '../lib/stellar'
 
 const {
   busy = false,
@@ -43,6 +44,7 @@ const emit = defineEmits<{
   submit: [input: PlanInput]
   example: []
   connect: []
+  'connect-stellar': []
   disconnect: []
   'open-team': []
 }>()
@@ -210,6 +212,19 @@ function submit(): void {
           @click="emit('connect')"
         >
           {{ walletBusy ? 'Connecting wallet…' : 'Connect wallet' }}
+        </button>
+        <p v-if="!stellarWalletAvailable()" class="wallet-card__next faint">
+          Stellar sign-in needs Freighter. On mobile, open this page in the Freighter app browser, or connect a Nimiq wallet.
+        </p>
+        <button
+          v-if="stellarWalletAvailable()"
+          type="button"
+          class="btn btn--block wallet-card__action btn--secondary"
+          :disabled="busy || walletBusy"
+          :aria-busy="walletBusy"
+          @click="emit('connect-stellar')"
+        >
+          {{ walletBusy ? 'Connecting Stellar wallet…' : 'Connect Stellar wallet' }}
         </button>
         <button
           v-else-if="teamInvite"
