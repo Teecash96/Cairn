@@ -12,9 +12,12 @@ import {
   formatStroops,
   isValidStellarAddress,
   parseUsdc,
+  prepareEscrowFunding,
   proofHashHex,
   simulationMissingTrustline,
   submitEscrowProof,
+  submitSignedEscrowAction,
+  submitSignedEscrowFunding,
 } from '../../worker/escrow.ts'
 import type { Env } from '../../worker/types.ts'
 
@@ -162,6 +165,109 @@ test('escrow calls reject bad input before any network request', async () => {
   await assert.rejects(
     () => cancelEscrowTask(env, 'abc'),
     (error: unknown) => error instanceof EscrowError && error.status === 400,
+  )
+})
+
+test('owner-funded escrow validates input and stays off until configured', async () => {
+  const owner = Keypair.random().publicKey()
+  const worker = Keypair.random().publicKey()
+  await assert.rejects(
+    () => prepareEscrowFunding(escrowEnv(), { owner, worker, stroops: '10000000' }),
+    (error: unknown) => error instanceof EscrowError && error.status === 503,
+  )
+  const enabled = escrowEnv({ STELLAR_OWNER_FUNDING_READY: '1' })
+  await assert.rejects(
+    () => prepareEscrowFunding(enabled, { owner: 'bad', worker, stroops: '10000000' }),
+    (error: unknown) => error instanceof EscrowError && error.status === 400,
+  )
+  await assert.rejects(
+    () => prepareEscrowFunding(enabled, { owner, worker: 'bad', stroops: '10000000' }),
+    (error: unknown) => error instanceof EscrowError && error.status === 400,
+  )
+  await assert.rejects(
+    () => prepareEscrowFunding(enabled, { owner, worker, stroops: '0' }),
+    (error: unknown) => error instanceof EscrowError && error.status === 400,
+  )
+  await assert.rejects(
+    () => prepareEscrowFunding(enabled, { owner, bounty: true, stroops: '10000000', token: 'bad' }),
+    (error: unknown) => error instanceof EscrowError && error.status === 400,
+  )
+  const expected = { owner, amountStroops: '10000000', worker, token: CONTRACT_ID, signedXdr: 'A'.repeat(30) }
+  await assert.rejects(
+    () => submitSignedEscrowFunding(enabled, { ...expected, hash: 'not-a-hash' }),
+    (error: unknown) => error instanceof EscrowError && error.status === 400,
+  )
+  await assert.rejects(
+    () => submitSignedEscrowFunding(enabled, { ...expected, hash: 'ab'.repeat(32), signedXdr: '' }),
+    (error: unknown) => error instanceof EscrowError && error.status === 400,
+  )
+})
+
+test('rejects a signed funding action that does not match the prepared request', async () => {
+  const owner = Keypair.random().publicKey()
+  const worker = Keypair.random().publicKey()
+  const other = Keypair.random().publicKey()
+  const hash = 'ab'.repeat(32)
+  const store = new Map<string, string>([
+    [`escrow:prepare:${hash}`, JSON.stringify({
+      xdr: 'AAAA', hash, action: 'create_task_from_owner', actor: owner, createdAt: 1,
+      contractId: CONTRACT_ID, token: CONTRACT_ID, bounty: false, amountStroops: '10000000', worker,
+    })],
+  ])
+  const env = escrowEnv({
+    STELLAR_OWNER_FUNDING_READY: '1',
+    CAIRN: {
+      get: async (key: string) => store.get(key) ?? null,
+      put: async (key: string, value: string) => { store.set(key, value) },
+      delete: async (key: string) => { store.delete(key) },
+    } as unknown as KVNamespace,
+  })
+  const base = { hash, signedXdr: 'A'.repeat(30), owner, amountStroops: '10000000', worker, token: CONTRACT_ID }
+  for (const mismatch of [
+    { ...base, owner: other },
+    { ...base, amountStroops: '20000000' },
+    { ...base, worker: other },
+    { ...base, token: CONTRACT_ID.replace('C', 'D') },
+    { ...base, bounty: true },
+  ]) {
+    await assert.rejects(
+      () => submitSignedEscrowFunding(env, mismatch),
+      (error: unknown) => error instanceof EscrowError && error.status === 409,
+    )
+  }
+})
+
+test('rejects a prepared action when the active escrow contract changes', async () => {
+  const owner = Keypair.random().publicKey()
+  const hash = 'cd'.repeat(32)
+  const nextContract = 'CAXJIGGVNQRUDNEBWL5PRYENFCGLXSDS4GSS7KU36K7R6RQGBJVCRYQF'
+  const store = new Map<string, string>([
+    [`escrow:prepare:${hash}`, JSON.stringify({
+      xdr: 'AAAA', hash, action: 'cancel', escrowTaskId: '1', actor: owner, createdAt: 1,
+      contractId: CONTRACT_ID,
+    })],
+  ])
+  const env = escrowEnv({
+    STELLAR_ESCROW_CONTRACT: nextContract,
+    CAIRN: {
+      get: async (key: string) => store.get(key) ?? null,
+      put: async (key: string, value: string) => { store.set(key, value) },
+      delete: async (key: string) => { store.delete(key) },
+    } as unknown as KVNamespace,
+  })
+  // A historical reward keeps its own contract ID.
+  await assert.rejects(
+    () => submitSignedEscrowAction(env, {
+      action: 'cancel', escrowTaskId: '1', hash, signedXdr: 'A'.repeat(30), contractId: CONTRACT_ID,
+    }),
+    (error: unknown) => error instanceof EscrowError && error.status === 409,
+  )
+  // A record prepared for the old contract cannot use the new active contract.
+  await assert.rejects(
+    () => submitSignedEscrowAction(env, {
+      action: 'cancel', escrowTaskId: '1', hash, signedXdr: 'A'.repeat(30),
+    }),
+    (error: unknown) => error instanceof EscrowError && error.status === 409,
   )
 })
 

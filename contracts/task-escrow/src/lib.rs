@@ -165,6 +165,32 @@ impl TaskEscrow {
         Self::create(&env, operator.clone(), operator, None, amount, token)
     }
 
+    /// Create an assigned task funded directly by the owner's Stellar wallet.
+    /// The owner authorizes both the task and the token transfer, so the reward
+    /// never passes through the operator account. Refunds return to the owner.
+    pub fn create_task_from_owner(
+        env: Env,
+        owner: Address,
+        worker: Address,
+        amount: i128,
+        token: Address,
+    ) -> u64 {
+        owner.require_auth();
+        Self::create(&env, owner.clone(), owner, Some(worker), amount, token)
+    }
+
+    /// Create an open bounty funded directly by the owner's Stellar wallet.
+    /// The owner authorizes the reward and becomes both task owner and funder.
+    pub fn create_bounty_from_owner(
+        env: Env,
+        owner: Address,
+        amount: i128,
+        token: Address,
+    ) -> u64 {
+        owner.require_auth();
+        Self::create(&env, owner.clone(), owner, None, amount, token)
+    }
+
     /// Assign a worker to an open bounty, while it is still funded and has no
     /// proof. The operator signs this call.
     pub fn set_worker(env: Env, task_id: u64, worker: Address) {
@@ -710,6 +736,53 @@ mod test {
         s.env.ledger().with_mut(|ledger| ledger.timestamp = DEADLINE + 1);
         s.contract.claim(&task_id);
         assert_eq!(s.contract.get_task(&task_id).status, Status::Released);
+        assert_eq!(s.token.balance(&s.worker), REWARD);
+    }
+
+    #[test]
+    fn owner_funded_task_pulls_tokens_from_owner_and_refunds_owner() {
+        let s = setup();
+        let owner = Address::generate(&s.env);
+        StellarAssetClient::new(&s.env, &s.token.address).mint(&owner, &REWARD);
+
+        s.env.set_auths(&[]);
+        assert!(s.contract.try_create_task_from_owner(&owner, &s.worker, &REWARD, &s.token.address).is_err());
+        assert_eq!(s.token.balance(&owner), REWARD);
+
+        s.env.mock_all_auths();
+        let task_id = s.contract.create_task_from_owner(&owner, &s.worker, &REWARD, &s.token.address);
+        let task = s.contract.get_task(&task_id);
+        assert_eq!(task.owner, owner);
+        assert_eq!(task.funder, owner);
+        assert_eq!(s.token.balance(&owner), 0);
+        assert_eq!(s.token.balance(&s.operator), 1_000_000_000);
+        assert_eq!(s.token.balance(&s.contract.address), REWARD);
+
+        s.contract.cancel(&task_id);
+        assert_eq!(s.token.balance(&owner), REWARD);
+        assert_eq!(s.contract.get_task(&task_id).status, Status::Refunded);
+    }
+
+    #[test]
+    fn owner_funded_bounty_can_be_claimed_by_worker_after_deadline() {
+        let s = setup();
+        let owner = Address::generate(&s.env);
+        StellarAssetClient::new(&s.env, &s.token.address).mint(&owner, &REWARD);
+
+        s.env.set_auths(&[]);
+        assert!(s.contract.try_create_bounty_from_owner(&owner, &REWARD, &s.token.address).is_err());
+
+        s.env.mock_all_auths();
+        let task_id = s.contract.create_bounty_from_owner(&owner, &REWARD, &s.token.address);
+        assert_eq!(s.contract.get_task(&task_id).funder, owner);
+        assert_eq!(s.contract.get_task(&task_id).worker, None);
+        assert_eq!(s.token.balance(&owner), 0);
+        assert_eq!(s.token.balance(&s.operator), 1_000_000_000);
+
+        s.contract.set_worker(&task_id, &s.worker);
+        s.contract.submit_proof(&task_id, &proof(&s.env, 12), &DEADLINE);
+        s.env.ledger().with_mut(|ledger| ledger.timestamp = DEADLINE + 1);
+        s.contract.claim(&task_id);
         assert_eq!(s.token.balance(&s.worker), REWARD);
     }
 
