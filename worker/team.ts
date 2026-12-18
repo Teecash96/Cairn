@@ -456,6 +456,9 @@ function applyTaskAction(
     if (access === 'viewer' || task.assignee !== address) {
       throw new TeamError('forbidden', 'Only the assigned editor can submit this task.', 403)
     }
+    if (task.reward?.escrowTaskId && task.reward.status && task.reward.status !== 'funded') {
+      throw new TeamError('conflict', 'This reward is already recorded on Stellar. You cannot submit this task again.', 409)
+    }
     if (note.length < 2) throw new TeamError('invalid_request', 'Add a short completion note or proof link.', 400)
     task.status = 'in_progress'
     task.approvalStatus = 'pending'
@@ -465,6 +468,9 @@ function applyTaskAction(
   } else {
     requireOwner(record, address)
     if (task.approvalStatus !== 'pending') throw new TeamError('conflict', 'This task is not awaiting approval.', 409)
+    if (operation === 'return' && task.reward?.escrowTaskId && task.reward.status === 'proof_submitted') {
+      throw new TeamError('conflict', 'The proof is already recorded on Stellar. Approve it, or let the claim deadline pass.', 409)
+    }
     if (operation === 'approve') {
       task.status = 'done'
       task.approvalStatus = 'approved'
