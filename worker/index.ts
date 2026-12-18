@@ -31,6 +31,7 @@ import {
 } from './escrow'
 import { renderBuilderBadge } from './badge'
 import { readDeliveryHistory, readEscrowEntries, syncPublicIndex } from './public-index'
+import { applyPageMeta, publicPageMeta } from './public-meta'
 import { suggestRewardsWithGemini } from './rewards'
 import { clampPlan, isInvalid, readPlanInput } from './shape'
 import { createShare, publicPlan, readShare, revokeShare } from './share'
@@ -1083,11 +1084,16 @@ async function route(env: Env, request: Request): Promise<Response> {
   ) && request.method === 'GET') {
     const appUrl = new URL('/', request.url)
     const app = await env.ASSETS.fetch(new Request(appUrl, { headers: request.headers }))
-    return new Response(app.body, {
-      status: app.status,
-      statusText: app.statusText,
-      headers: securityHeaders(app.headers, url.protocol === 'https:'),
-    })
+    const headers = securityHeaders(app.headers, url.protocol === 'https:')
+    if (!app.ok) {
+      return new Response(app.body, { status: app.status, statusText: app.statusText, headers })
+    }
+    const meta = await publicPageMeta(env, url, appUrl.toString())
+    const html = applyPageMeta(await app.text(), meta, url.origin)
+    headers.delete('content-length')
+    headers.delete('etag')
+    headers.set('cache-control', 'public, max-age=60')
+    return new Response(html, { status: app.status, statusText: app.statusText, headers })
   }
   const asset = await env.ASSETS.fetch(request)
   if (asset.status !== 404 || url.pathname === '/404.html') {
