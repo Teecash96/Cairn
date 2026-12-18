@@ -10,6 +10,7 @@
 - Run the escrow contract tests and release WASM build in CI, publish the WASM hash, and document how to compare a deployed contract with the source.
 - Set public-page titles, descriptions, canonical links, and social tags on the Worker from live delivery history, escrow entries, and released proof receipts, so link previews work without app scripts.
 - Add a testnet-only Get test funds button in the Team panel that adds XLM with Friendbot and sends 10 test USDC after the wallet adds the USDC trustline, with trustline steps and copy buttons in the same card.
+- Run a scheduled Worker task every 15 minutes to claim rewards after the deadline, record the release on the team and public index, and refresh open escrow task TTLs every 14 days.
 - Add an AI reward planner that suggests rewards and assigned or open-bounty mode for unfunded tasks.
 - Add wallet inbox escrow reminders and a one-click claim-after-deadline action.
 - Add trustline setup help and pre-claim trustline warnings.

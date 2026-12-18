@@ -13,6 +13,10 @@ compatibility_date = "2026-08-01"
 # @stellar/stellar-sdk uses Node Buffer and other Node compatibility helpers.
 compatibility_flags = ["nodejs_compat"]
 
+# Scheduled escrow maintenance: deadline claims and task TTL refresh.
+[triggers]
+crons = ["*/15 * * * *"]
+
 # Keep enough privacy-safe service health data to detect slow or failing API
 # categories. Invocation logs are disabled because they can include request
 # metadata. Cairn emits only category, method, status, and duration, sampled at

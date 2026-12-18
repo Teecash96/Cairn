@@ -445,6 +445,20 @@ export async function claimEscrowTask(
   return { transactionHash: result.hash }
 }
 
+/**
+ * Submit a read call that extends a task entry TTL. The contract extends the
+ * TTL when get_task loads the task, and a real transaction persists it.
+ */
+export async function refreshEscrowTask(
+  env: Env,
+  escrowTaskId: string,
+  contractId?: string,
+): Promise<{ transactionHash: string }> {
+  assertEscrowTaskId(escrowTaskId)
+  const result = await invoke(env, 'get_task', [nativeToScVal(BigInt(escrowTaskId), { type: 'u64' })], contractId)
+  return { transactionHash: result.hash }
+}
+
 export interface EscrowStatus {
   configured: true
   network: string

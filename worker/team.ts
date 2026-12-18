@@ -642,6 +642,7 @@ type TeamCommand =
   | { action: 'delete-team'; teamId: string; owner: string; appUrl: string }
   | { action: 'task'; teamId: string; address: string; taskId: string; operation: TaskOperation; assignee?: unknown; note?: unknown; workerAddress?: unknown; escrow?: EscrowStatusInput; appUrl: string }
   | { action: 'receipt'; teamId: string; taskId: string; appUrl: string }
+  | { action: 'deadline-claim'; teamId: string; taskId: string; transactionHash: string; appUrl: string }
 
 interface CommandResult {
   record: TeamRecord
@@ -894,6 +895,29 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
       }
       return { record, address: record.owner, changed: false }
     }
+    case 'deadline-claim': {
+      const task = typeof command.taskId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(command.taskId)
+        ? record.build.milestones.flatMap((milestone) => milestone.tasks).find((candidate) => candidate.id === command.taskId)
+        : undefined
+      const reward = task?.reward
+      if (!task || !reward?.escrowTaskId) {
+        throw new TeamError('not_found', 'That escrow reward does not exist.', 404)
+      }
+      if (reward.status !== 'proof_submitted') {
+        throw new TeamError('conflict', 'This escrow reward is not waiting for a deadline claim.', 409)
+      }
+      if (!reward.claimDeadline || Math.floor(Date.now() / 1000) < reward.claimDeadline) {
+        throw new TeamError('conflict', 'The claim deadline has not passed yet.', 409)
+      }
+      const actor = task.assignee && (task.assignee === record.owner || record.members.some((member) => member.address === task.assignee))
+        ? task.assignee
+        : record.owner
+      return applyRewardStatus(record, actor, command.taskId, {
+        status: 'released',
+        transactionHash: command.transactionHash,
+        claimed: true,
+      })
+    }
     case 'delete-team': {
       const owner = normalizeAddress(command.owner)
       if (!owner) throw new TeamError('invalid_request', 'The wallet address is invalid.', 400)
@@ -905,6 +929,13 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
 }
 
 async function rawTaskAction(env: Env, command: Extract<TeamCommand, { action: 'task' }>): Promise<TeamView> {
+  const record = recordOrThrow(await readRecord(env, command.teamId))
+  const result = applyTeamCommand(record, command)
+  await writeRecord(env, result.record)
+  return viewOf(result.record, result.address, command.appUrl)
+}
+
+async function rawDeadlineClaim(env: Env, command: Extract<TeamCommand, { action: 'deadline-claim' }>): Promise<TeamView> {
   const record = recordOrThrow(await readRecord(env, command.teamId))
   const result = applyTeamCommand(record, command)
   await writeRecord(env, result.record)
@@ -929,6 +960,8 @@ async function performTeamCommand(env: Env, command: TeamCommand): Promise<TeamV
       return rawDeleteTeam(env, command.teamId, command.owner, command.appUrl)
     case 'task':
       return rawTaskAction(env, command)
+    case 'deadline-claim':
+      return rawDeadlineClaim(env, command)
     case 'receipt': {
       const record = recordOrThrow(await readRecord(env, command.teamId))
       const result = applyTeamCommand(record, command)
@@ -1149,6 +1182,17 @@ export async function updateTeamTask(
   appUrl: string,
 ): Promise<TeamView> {
   return coordinated(env, { action: 'task', teamId, address, taskId, operation, ...input, appUrl })
+}
+
+/** Record a deadline claim that the scheduled Worker made on-chain. */
+export async function recordDeadlineClaim(
+  env: Env,
+  teamId: string,
+  taskId: string,
+  transactionHash: string,
+  appUrl: string,
+): Promise<TeamView> {
+  return coordinated(env, { action: 'deadline-claim', teamId, taskId, transactionHash, appUrl })
 }
 
 /** Read the protected team through its coordinator for a public proof receipt. */
