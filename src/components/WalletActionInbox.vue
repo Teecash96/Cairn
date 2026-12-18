@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { displayDate } from '../lib/tracker'
 import { relativeTime } from '../lib/plan'
-import { formatNim, shortAddress } from '../lib/units'
+import { shortAddress } from '../lib/units'
 import type { InboxActivityItem, InboxTarget, WalletInboxData } from '../lib/inbox'
 
 const {
@@ -75,7 +75,7 @@ function stellarTxUrl(hash: string): string {
 
     <div v-if="!walletAddress" class="inbox-gate">
       <div>
-        <strong>Connect your Nimiq wallet</strong>
+        <strong>Connect your wallet</strong>
         <p>No account is required. Cairn combines this device's personal work with the teammate actions assigned to your wallet.</p>
       </div>
       <button type="button" class="btn btn--primary" :disabled="loading" @click="emit('connect')">
@@ -165,7 +165,7 @@ function stellarTxUrl(hash: string): string {
         <div v-for="item in inbox.rewardsReceived.slice(0, 6)" :key="item.id" class="inbox-item inbox-item--reward">
           <span class="inbox-item__mark inbox-item__mark--reward" aria-hidden="true">{{ item.escrow ? '$' : 'N' }}</span>
           <span class="inbox-item__body">
-            <strong>{{ item.amountLuna ? `${formatNim(item.amountLuna)} NIM` : item.amountUsdc ? `${item.amountUsdc} USDC` : 'Reward' }} · {{ item.taskText }}</strong>
+            <strong>{{ item.amountLuna ? 'Legacy reward' : item.amountUsdc ? `${item.amountUsdc} USDC` : 'Reward' }} · {{ item.taskText }}</strong>
             <span>{{ item.routeName }} · {{ item.escrow ? 'released on Stellar' : 'verified on the public network' }}</span>
             <span class="inbox-item__meta">
               <b v-if="item.rewardedAt">{{ relativeTime(item.rewardedAt) }}</b>

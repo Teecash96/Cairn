@@ -180,11 +180,11 @@ export function buildWalletInbox(
         if (task.reward && walletKey(task.reward.recipient) === address) {
           const escrow = Boolean(task.reward.workerAddress)
           // Escrow rewards count as received only after the owner approves and
-          // the contract releases the USDC. Legacy NIM rewards stay visible.
+          // the contract releases the USDC. Legacy rewards stay visible.
           if (!escrow || task.reward.status === 'released') {
             inbox.rewardsReceived.push({
               ...common,
-              label: escrow ? 'USDC escrow reward' : 'Verified NIM reward',
+              label: escrow ? 'USDC escrow reward' : 'Legacy reward',
               amountLuna: task.reward.amountLuna,
               amountUsdc: task.reward.amountUsdc,
               transactionHash: task.reward.releaseTransactionHash ?? task.reward.transactionHash,

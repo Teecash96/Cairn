@@ -76,7 +76,7 @@ function confirmRemove(member: TeamMember): void {
     <header class="team__intro">
       <p class="eyebrow">Team workspace</p>
       <h3 id="team-heading">Share the work, keep the brief private</h3>
-      <p class="muted">Invite a Nimiq wallet to the Track board. The PRD, flow, notes, priorities, and blockers stay with you.</p>
+      <p class="muted">Invite a wallet to the Track board. The PRD, flow, notes, priorities, and blockers stay with you.</p>
     </header>
 
     <div v-if="error" class="team-error" role="alert">{{ error }}</div>
@@ -105,11 +105,11 @@ function confirmRemove(member: TeamMember): void {
       <form class="member-form card" @submit.prevent="add">
         <div>
           <h4>Add a member</h4>
-          <p class="muted">Use the full Nimiq address. Choose Editor for anyone who will receive and submit tasks.</p>
+          <p class="muted">Use the full wallet address. Choose Editor for anyone who will receive and submit tasks.</p>
         </div>
         <label class="field">
           <span class="field__label">Wallet address</span>
-          <input v-model="address" class="input mono" inputmode="text" autocomplete="off" placeholder="NQ…" aria-describedby="team-address-help" />
+          <input v-model="address" class="input mono" inputmode="text" autocomplete="off" placeholder="Paste address" aria-describedby="team-address-help" />
         </label>
         <p id="team-address-help" class="faint">The member must open the invite with this wallet.</p>
         <label class="field">

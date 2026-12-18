@@ -210,7 +210,7 @@ async function connectIdentity(): Promise<void> {
     inboxError.value = null
     notify('Wallet connected. Your address is your Cairn identity.', 'success')
   } else {
-    notify(session.lastError.value ?? 'Choose a Nimiq wallet to continue.', 'error')
+    notify(session.lastError.value ?? 'Choose a wallet to continue.', 'error')
   }
 }
 
@@ -232,7 +232,7 @@ async function openPendingTeam(): Promise<void> {
 
 async function requireAuth(minBalance?: number): Promise<string | null> {
   const address = await session.authenticate(minBalance)
-  if (!address) notify(session.lastError.value ?? 'Sign in with your Nimiq wallet to continue.', 'error')
+  if (!address) notify(session.lastError.value ?? 'Sign in with your wallet to continue.', 'error')
   return address
 }
 
@@ -328,7 +328,7 @@ async function loadTeamLink(teamId: string): Promise<void> {
     await session.boot()
     const address = await requireAuth()
     if (!address) {
-      teamError.value = session.lastError.value ?? 'Connect your Nimiq wallet to open this team.'
+      teamError.value = session.lastError.value ?? 'Connect your wallet to open this team.'
       return
     }
     const result = await getTeam(teamId)
@@ -440,7 +440,7 @@ async function loadWalletInbox(): Promise<void> {
   if (!authenticated) {
     inboxLoading.value = false
     inboxReady.value = false
-    inboxError.value = session.lastError.value ?? 'Verify your Nimiq wallet to load protected actions.'
+    inboxError.value = session.lastError.value ?? 'Verify your wallet to load protected actions.'
     return
   }
   inboxLoading.value = false
@@ -475,7 +475,7 @@ async function goLibrary(): Promise<void> {
     if (authenticated) await refreshWalletInbox()
     else {
       inboxReady.value = false
-      inboxError.value = session.lastError.value ?? 'Verify your Nimiq wallet to load protected actions.'
+      inboxError.value = session.lastError.value ?? 'Verify your wallet to load protected actions.'
     }
   }
 }
@@ -1216,7 +1216,7 @@ function ownIt(): void {
           {{ showingExample ? 'Sample plan · Meetup tickets' : 'Someone left this for you' }}
         </p>
         <p class="gifted__body">
-          {{ showingExample ? 'A curated illustration, not a customer project or a live AI result. Start in Today, then explore Plan, Flow, Build, and Track without connecting a wallet.' : 'Cairn turns an idea into daily work, evidence, and a route to release. Explore this plan, then create your own. Planning is free and Nimiq wallet support is built in.' }}
+          {{ showingExample ? 'A curated illustration, not a customer project or a live AI result. Start in Today, then explore Plan, Flow, Build, and Track without connecting a wallet.' : 'Cairn turns an idea into daily work, evidence, and a route to release. Explore this plan, then create your own. Planning is free.' }}
         </p>
         <button type="button" class="btn btn--primary btn--sm" @click="ownIt">
           Map my own idea

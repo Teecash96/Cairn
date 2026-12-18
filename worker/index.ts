@@ -59,7 +59,7 @@ function authenticatedAddress(raw: Record<string, unknown>, session: AuthSession
 }
 
 function authRequired(cors: Record<string, string>): Response {
-  return fail('auth_required', 'Sign in with your Nimiq wallet first.', 401, cors)
+  return fail('auth_required', 'Sign in with your wallet first.', 401, cors)
 }
 
 /** Convert a USDC decimal string to safe integer token units (7 decimals). */
@@ -214,7 +214,7 @@ async function handleAuthChallenge(env: Env, request: Request, url: URL, cors: R
   const rawAddress = url.searchParams.get('address')
   const address = rawAddress && rawAddress.trim() ? addressFrom(rawAddress) : null
   if (rawAddress && rawAddress.trim() && !address) {
-    return fail('invalid_request', 'Connect a valid Nimiq wallet.', 400, cors)
+    return fail('invalid_request', 'Connect a valid wallet.', 400, cors)
   }
   const challenge = await createChallenge(env, request, address)
   if (!challenge) return fail('rate_limited', 'Please wait before requesting another sign in challenge.', 429, cors)
@@ -251,7 +251,7 @@ async function handleGenerate(env: Env, request: Request, cors: Record<string, s
   const session = await requireSession(env, request)
   if (!session) return authRequired(cors)
   const address = authenticatedAddress(raw, session)
-  if (!address) return fail('invalid_request', 'Connect a valid Nimiq wallet.', 400, cors)
+  if (!address) return fail('invalid_request', 'Connect a valid wallet.', 400, cors)
   const input = readPlanInput(raw.input)
   if (isInvalid(input)) return fail('invalid_request', input.message, 400, cors)
 
@@ -279,7 +279,7 @@ async function handleRefine(env: Env, request: Request, cors: Record<string, str
   const session = await requireSession(env, request)
   if (!session) return authRequired(cors)
   const address = authenticatedAddress(raw, session)
-  if (!address) return fail('invalid_request', 'Connect a valid Nimiq wallet.', 400, cors)
+  if (!address) return fail('invalid_request', 'Connect a valid wallet.', 400, cors)
 
   const action = refineAction(raw.action)
   if (!action) return fail('invalid_request', 'Choose a valid planner action.', 400, cors)
@@ -325,7 +325,7 @@ async function handleRedeem(env: Env, request: Request, cors: Record<string, str
   const session = await requireSession(env, request)
   if (!session) return authRequired(cors)
   const address = authenticatedAddress(raw, session)
-  if (!address) return fail('invalid_request', 'Connect a valid Nimiq wallet.', 400, cors)
+  if (!address) return fail('invalid_request', 'Connect a valid wallet.', 400, cors)
   if (await tooFastByKey(env, address, 'redeem', 30)) return fail('rate_limited', 'Please wait before checking payment again.', 429, cors)
 
   const { config } = paymentDetails(env)
@@ -338,7 +338,7 @@ async function handleRedeem(env: Env, request: Request, cors: Record<string, str
   if (inspection?.status === 'wrong_wallet') {
     return fail(
       'payment_wrong_wallet',
-      'This payment came from a different Nimiq wallet. Cairn cleared this session. Connect the wallet that sent it, then tap Check payment.',
+      'This payment came from a different wallet. Cairn cleared this session. Connect the wallet that sent it, then tap Check payment.',
       409,
       cors,
     )
@@ -358,7 +358,7 @@ async function handleShare(env: Env, request: Request, cors: Record<string, stri
   const session = await requireSession(env, request)
   if (!session) return authRequired(cors)
   const address = authenticatedAddress(raw, session)
-  if (!address) return fail('invalid_request', 'Connect a valid Nimiq wallet.', 400, cors)
+  if (!address) return fail('invalid_request', 'Connect a valid wallet.', 400, cors)
   if (await tooFast(env, address, 'share')) return fail('rate_limited', 'Please wait a moment before sharing again.', 429, cors)
   try {
     const result = await createShare(env, readConfig(env), address, raw.plan, new URL(request.url))

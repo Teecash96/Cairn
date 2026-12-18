@@ -16,7 +16,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import CairnMark from './CairnMark.vue'
 import type { PlanInput } from '../lib/plan'
-import { NIMIQ_TEMPLATE } from '../lib/example'
+import { SAMPLE_TEMPLATE } from '../lib/example'
 import { shortAddress } from '../lib/units'
 
 const {
@@ -78,12 +78,12 @@ function useExample(text: string): void {
   idea.value = text
 }
 
-function useNimiqTemplate(): void {
-  name.value = NIMIQ_TEMPLATE.name
-  idea.value = NIMIQ_TEMPLATE.idea
-  targetUser.value = NIMIQ_TEMPLATE.targetUser ?? ''
-  problem.value = NIMIQ_TEMPLATE.problem ?? ''
-  goal.value = NIMIQ_TEMPLATE.goal ?? ''
+function useSampleTemplate(): void {
+  name.value = SAMPLE_TEMPLATE.name
+  idea.value = SAMPLE_TEMPLATE.idea
+  targetUser.value = SAMPLE_TEMPLATE.targetUser ?? ''
+  problem.value = SAMPLE_TEMPLATE.problem ?? ''
+  goal.value = SAMPLE_TEMPLATE.goal ?? ''
   expanded.value = true
 }
 
@@ -142,7 +142,7 @@ function submit(): void {
       </div>
       <p class="eyebrow">Team invitation</p>
       <h1>Open the shared work</h1>
-      <p>Connect the exact Nimiq wallet the project owner added. No Cairn account or new plan is required.</p>
+      <p>Connect the exact wallet the project owner added. No Cairn account or new plan is required.</p>
     </header>
 
     <header v-else class="atlas-hero">
@@ -188,7 +188,7 @@ function submit(): void {
         <div class="wallet-card__copy">
           <p class="eyebrow">Wallet identity</p>
           <h2 id="wallet-title">{{ teamInvite ? 'Open your team workspace' : 'Connect before you generate' }}</h2>
-          <p>No sign-ups. Your Nimiq wallet is your identity and team access key. Task rewards pay USDC to a Stellar address you enter.</p>
+          <p>No sign-ups. Your wallet is your identity and team access key. Task rewards pay USDC to a Stellar address you enter.</p>
           <p v-if="teamInvite" class="wallet-card__invite">
             Use the wallet the project owner added. You do not need to create a plan.
           </p>
@@ -209,7 +209,7 @@ function submit(): void {
           :aria-busy="walletBusy"
           @click="emit('connect')"
         >
-          {{ walletBusy ? 'Connecting wallet…' : 'Connect Nimiq wallet' }}
+          {{ walletBusy ? 'Connecting wallet…' : 'Connect wallet' }}
         </button>
         <button
           v-else-if="teamInvite"
@@ -278,7 +278,7 @@ function submit(): void {
         </div>
       </div>
 
-      <button type="button" class="btn btn--secondary" :disabled="busy" @click="useNimiqTemplate">Use the Nimiq Mini App template</button>
+      <button type="button" class="btn btn--secondary" :disabled="busy" @click="useSampleTemplate">Use the sample project template</button>
 
       <div class="submit">
         <button type="submit" class="btn btn--primary btn--block" :disabled="!ready || busy || !walletAddress">
@@ -294,7 +294,7 @@ function submit(): void {
         </p>
         <p v-else-if="walletAddress" class="foot muted">
           Planning, refinements, editing, tracking, sharing, and exports are free.
-          Cairn uses your Nimiq wallet to verify your session and protect team access.
+          Cairn uses your wallet to verify your session and protect team access.
         </p>
         <p v-else class="foot muted">Connect above first. No payment or account registration is required.</p>
 

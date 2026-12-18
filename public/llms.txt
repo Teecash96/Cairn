@@ -8,19 +8,19 @@ Cairn is a mobile first web app for indie builders and small product teams that 
 
 ## Privacy
 
-Saved plans stay in browser local storage until the person chooses to share. Generation sends the submitted description through Cairn's server to Google Gemini. Cairn uses signed Nimiq wallet identity. It does not require an email account and does not run Google Analytics or advertising tracking. A public usage page reports aggregate signed-wallet and successful-action counts; the usage ledger stores keyed wallet digests rather than raw addresses.
+Saved plans stay in browser local storage until the person chooses to share. Generation sends the submitted description through Cairn's server to Google Gemini. Cairn uses signed wallet identity. It does not require an email account and does not run Google Analytics or advertising tracking. A public usage page reports aggregate signed-wallet and successful-action counts; the usage ledger stores keyed wallet digests rather than raw addresses.
 
 ## Access
 
-Cairn plans and refinements are free after a signed Nimiq wallet session.
+Cairn plans and refinements are free after a signed wallet session.
 Sharing, exports, local editing, and team workspaces are free. An owner can fund
 a USDC reward into a Stellar escrow contract on Stellar testnet for an assigned
 task. The teammate submits completion proof, the Worker records the SHA-256 hash
 of the proof on-chain, and owner approval releases the USDC to the teammate's
-Stellar address. Direct NIM rewards from the original Nimiq build are legacy;
-existing NIM reward records remain visible as history.
+Stellar address. Direct rewards from the original build are legacy;
+existing legacy reward records remain visible as history.
 
-There is no signup. The landing screen selects a Nimiq wallet address, which is
+There is no signup. The landing screen connects a wallet address, which is
 the person's Cairn identity. A separate one-time signature protects generation
 and team access. An invited teammate does not need to create a plan.
 
