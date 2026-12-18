@@ -31,6 +31,7 @@ import {
   getTeam,
   listTeams as discoverTeams,
   prepareTeamEscrowAction,
+  prepareTeamReward,
   refinePlan,
   removeTeamMember,
   recordTeamReward,
@@ -739,7 +740,7 @@ async function sendTeamReward(value: {
   rewardStatus.value = bounty ? 'Funding the open bounty escrow on Stellar…' : 'Funding the USDC escrow task on Stellar…'
   try {
     if (!(await requireAuth())) throw new Error(session.lastError.value ?? 'Connect your wallet to fund the reward.')
-    const result = await recordTeamReward(teamId, {
+    const base = {
       taskId: task.id,
       recipient: bounty ? '' : recipient,
       ...(bounty ? { bounty: true } : { workerAddress: value.workerAddress }),
@@ -747,7 +748,24 @@ async function sendTeamReward(value: {
       ...(value.tokenAddress ? { tokenAddress: value.tokenAddress } : {}),
       amountUsdc: value.amountUsdc,
       revision: state.revision,
-    })
+    }
+    let result
+    if (stellarAddress.value && escrowStatus.value?.ownerFunding) {
+      rewardStatus.value = 'Preparing the funding transaction for Freighter…'
+      const prepared = await prepareTeamReward(teamId, { ...base, ownerAddress: stellarAddress.value })
+      rewardStatus.value = 'Waiting for Freighter to sign the funding transaction…'
+      const signedXdr = await signStellarTransaction(prepared.xdr, stellarAddress.value)
+      rewardStatus.value = 'Submitting the signed funding transaction to Stellar…'
+      result = await recordTeamReward(teamId, {
+        ...base,
+        tokenAddress: prepared.token,
+        ownerAddress: stellarAddress.value,
+        signedXdr,
+        preparedHash: prepared.hash,
+      })
+    } else {
+      result = await recordTeamReward(teamId, base)
+    }
     teamResult.value = result
     if (teamPlan.value?.teamId === teamId) {
       teamPlan.value.build = hydratePublicBuild(result.build)

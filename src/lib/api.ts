@@ -148,6 +148,7 @@ export interface EscrowStatus {
   balanceUsdc: string
   low: boolean
   minBalanceUsdc: string
+  ownerFunding: boolean
 }
 
 export interface EscrowTrustline {
@@ -539,8 +540,29 @@ export function recordTeamReward(teamId: string, body: {
   ownerAddress?: string
   bounty?: boolean
   revision: number
+  signedXdr?: string
+  preparedHash?: string
 }): Promise<TeamResult> {
   return request<TeamResult>(`/team/${encodeURIComponent(teamId)}/rewards`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    timeoutMs: TIMEOUT_MS.team,
+    auth: true,
+  })
+}
+
+/** Prepare a funding transaction for the owner's Freighter wallet to sign. */
+export function prepareTeamReward(teamId: string, body: {
+  taskId: string
+  recipient: string
+  workerAddress?: string
+  amountUsdc: string
+  tokenAddress?: string
+  ownerAddress: string
+  bounty?: boolean
+  revision: number
+}): Promise<{ xdr: string; hash: string; token: string }> {
+  return request<{ xdr: string; hash: string; token: string }>(`/team/${encodeURIComponent(teamId)}/rewards/prepare`, {
     method: 'POST',
     body: JSON.stringify(body),
     timeoutMs: TIMEOUT_MS.team,

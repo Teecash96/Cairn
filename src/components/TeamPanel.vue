@@ -177,8 +177,8 @@ function confirmRemove(member: TeamMember): void {
         <div>
           <strong>Your Stellar wallet</strong>
           <p class="muted">
-            <template v-if="stellarAddress">Connected: <span class="mono">{{ shortAddress(stellarAddress) }}</span>. You sign reward approvals and refunds in Freighter.</template>
-            <template v-else>Connect Freighter to sign reward approvals and refunds yourself. Without it, Cairn's service signer is the fallback.</template>
+            <template v-if="stellarAddress">Connected: <span class="mono">{{ shortAddress(stellarAddress) }}</span>. {{ escrowStatus?.ownerFunding ? 'You sign funding, approvals, and refunds from your wallet.' : 'You sign reward approvals and refunds in Freighter.' }}</template>
+            <template v-else>Connect Freighter to fund from your own wallet and sign approvals and refunds yourself. Without it, Cairn's service signer is the fallback.</template>
           </p>
           <p v-if="escrowStatus?.low" class="team-stellar__warn" role="status">
             Testnet escrow balance is {{ escrowStatus.balanceUsdc }} USDC (below {{ escrowStatus.minBalanceUsdc }} USDC). Top up the operator account before funding.

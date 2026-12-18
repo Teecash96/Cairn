@@ -19,12 +19,14 @@ import {
   isValidStellarAddress,
   parseUsdc,
   prepareEscrowAction,
+  prepareEscrowFunding,
   proofHashHex,
   readEscrowStatus,
   readEscrowTask,
   setEscrowWorker,
   submitEscrowProof,
   submitSignedEscrowAction,
+  submitSignedEscrowFunding,
 } from './escrow'
 import { clampPlan, isInvalid, readPlanInput } from './shape'
 import { createShare, publicPlan, readShare, revokeShare } from './share'
@@ -130,7 +132,7 @@ async function handleProofReceipt(
     let verified = false
     if (escrowConfigured(env)) {
       try {
-        const onChain = await readEscrowTask(env, reward.escrowTaskId)
+        const onChain = await readEscrowTask(env, reward.escrowTaskId, reward.contractId || undefined)
         onChainStatus = onChain.status
         verified = onChain.status.toLowerCase() === 'released'
           && onChain.worker === reward.workerAddress
@@ -507,7 +509,12 @@ async function handleTeamTaskPrepare(
       return fail('conflict', 'Only a funded reward with no proof can be refunded.', 409, cors)
     }
     const action = raw.operation === 'refund' ? 'cancel' : 'approve'
-    const prepared = await prepareEscrowAction(env, { action, escrowTaskId: reward.escrowTaskId, actor: stellarAddress })
+    const prepared = await prepareEscrowAction(env, {
+      action,
+      escrowTaskId: reward.escrowTaskId,
+      actor: stellarAddress,
+      ...(reward.contractId ? { contractId: reward.contractId } : {}),
+    })
     return json(prepared, 200, cors)
   } catch (error) {
     if (error instanceof EscrowError) return fail('escrow_failed', error.message, error.status, cors)
@@ -550,11 +557,12 @@ async function handleTeamTask(env: Env, request: Request, teamId: string, taskId
         const trustline = await checkEscrowTrustline(env, {
           address: workerAddress,
           ...(reward.tokenAddress ? { token: reward.tokenAddress } : {}),
+          ...(reward.contractId ? { contractId: reward.contractId } : {}),
         })
         if (!trustline.trusted) {
           return fail('escrow_failed', 'Your Stellar wallet has no trustline for this bounty’s reward token yet. Add the token trustline in Freighter, then claim the bounty again.', 409, cors)
         }
-        await setEscrowWorker(env, reward.escrowTaskId, workerAddress)
+        await setEscrowWorker(env, reward.escrowTaskId, workerAddress, reward.contractId || undefined)
       } catch (error) {
         if (error instanceof EscrowError) return fail('escrow_failed', error.message, error.status, cors)
         throw error
@@ -571,7 +579,7 @@ async function handleTeamTask(env: Env, request: Request, teamId: string, taskId
         return fail('invalid_request', 'Add a short completion note or proof link.', 400, cors)
       }
       const proofHash = await proofHashHex(raw.note.trim())
-      const submitted = await submitEscrowProof(env, reward.escrowTaskId, proofHash)
+      const submitted = await submitEscrowProof(env, reward.escrowTaskId, proofHash, undefined, reward.contractId || undefined)
       escrow = { status: 'proof_submitted', transactionHash: submitted.transactionHash, proofHash, claimDeadline: submitted.claimDeadline }
     } else if (operation === 'approve' && reward?.status === 'proof_submitted' && reward.escrowTaskId) {
       const approved = await signedOrOperatorAction(env, raw, reward, 'approve', approveEscrowTask)
@@ -583,7 +591,7 @@ async function handleTeamTask(env: Env, request: Request, teamId: string, taskId
       if (!reward.claimDeadline || Math.floor(Date.now() / 1000) < reward.claimDeadline) {
         return fail('conflict', 'The claim deadline has not passed yet.', 409, cors)
       }
-      const claimed = await claimEscrowTask(env, reward.escrowTaskId)
+      const claimed = await claimEscrowTask(env, reward.escrowTaskId, reward.contractId || undefined)
       escrow = { status: 'released', transactionHash: claimed.transactionHash, claimed: true }
     }
 
@@ -623,18 +631,25 @@ async function handleTeamTask(env: Env, request: Request, teamId: string, taskId
 async function signedOrOperatorAction(
   env: Env,
   raw: Record<string, unknown>,
-  reward: { ownerAddress?: string; escrowTaskId?: string },
+  reward: { ownerAddress?: string; escrowTaskId?: string; contractId?: string },
   action: 'approve' | 'cancel',
-  operatorAction: (env: Env, escrowTaskId: string) => Promise<{ transactionHash: string }>,
+  operatorAction: (env: Env, escrowTaskId: string, contractId?: string) => Promise<{ transactionHash: string }>,
 ): Promise<{ transactionHash: string }> {
   const escrowTaskId = reward.escrowTaskId ?? ''
-  if (!reward.ownerAddress) return operatorAction(env, escrowTaskId)
+  const contractId = reward.contractId || undefined
+  if (!reward.ownerAddress) return operatorAction(env, escrowTaskId, contractId)
   const signedXdr = typeof raw.signedXdr === 'string' ? raw.signedXdr : ''
   const preparedHash = typeof raw.preparedHash === 'string' ? raw.preparedHash : ''
   if (!signedXdr || !preparedHash || raw.signedAction !== action) {
     throw new EscrowError('Connect the Stellar wallet that owns this reward to sign the transaction.', 400)
   }
-  return submitSignedEscrowAction(env, { action, escrowTaskId, hash: preparedHash, signedXdr })
+  return submitSignedEscrowAction(env, {
+    action,
+    escrowTaskId,
+    hash: preparedHash,
+    signedXdr,
+    ...(contractId ? { contractId } : {}),
+  })
 }
 
 async function handleTeamTracker(env: Env, request: Request, teamId: string, cors: Record<string, string>): Promise<Response> {
@@ -652,6 +667,76 @@ async function handleTeamTracker(env: Env, request: Request, teamId: string, cor
   }
 }
 
+async function handleTeamRewardPrepare(env: Env, request: Request, teamId: string, cors: Record<string, string>): Promise<Response> {
+  const raw = bodyRecord(await readJson(request, 16 * 1024))
+  if (!raw) return fail('invalid_request', 'The reward request is invalid.', 400, cors)
+  const session = await requireSession(env, request)
+  if (!session) return authRequired(cors)
+  const bounty = raw.bounty === true
+  const recipient = normalizeAddress(raw.recipient)
+  const workerAddress = typeof raw.workerAddress === 'string' ? raw.workerAddress.trim() : ''
+  const ownerStellar = typeof raw.ownerAddress === 'string' ? raw.ownerAddress.trim() : ''
+  const tokenAddress = typeof raw.tokenAddress === 'string' ? raw.tokenAddress.trim() : ''
+  const amount = parseUsdc(raw.amountUsdc)
+  const taskId = typeof raw.taskId === 'string' ? raw.taskId : ''
+  if (
+    !amount
+    || !taskId
+    || !isValidStellarAddress(ownerStellar) || !ownerStellar.startsWith('G')
+    || (!bounty && (!recipient || !isValidStellarAddress(workerAddress) || !workerAddress.startsWith('G')))
+    || (workerAddress && (!isValidStellarAddress(workerAddress) || !workerAddress.startsWith('G')))
+    || (tokenAddress && (!isValidStellarAddress(tokenAddress) || !tokenAddress.startsWith('C')))
+  ) {
+    return fail('invalid_request', 'Enter a valid reward amount and Stellar address.', 400, cors)
+  }
+  if (env.STELLAR_OWNER_FUNDING_READY !== '1') {
+    return fail('escrow_failed', 'Owner-funded escrow is not enabled on this Worker yet. Disconnect Freighter to use the service signer.', 503, cors)
+  }
+  if (await tooFastByKey(env, session.address, 'team-reward', 60)) return fail('rate_limited', 'Please wait before preparing another reward.', 429, cors)
+  try {
+    const team = await getTeam(env, teamId, session.address, teamBaseUrl(env, request))
+    if (team.role !== 'owner') return fail('forbidden', 'Only the team owner can fund rewards.', 403, cors)
+    if (raw.revision !== team.revision) return fail('conflict', 'This team changed. Refresh before funding the reward.', 409, cors)
+    const task = team.build.milestones.flatMap((milestone) => milestone.tasks).find((candidate) => candidate.id === taskId)
+    if (bounty) {
+      if (task?.assignee) return fail('invalid_request', 'Open bounties must be unassigned tasks. Remove the assignee first.', 400, cors)
+    } else {
+      if (!recipient || !team.members.some((member) => member.address === recipient)) {
+        return fail('invalid_request', 'Rewards can only be sent to a current team member.', 400, cors)
+      }
+      if (task?.assignee !== recipient) return fail('invalid_request', 'Reward only the assigned editor.', 400, cors)
+    }
+    if (!task || task.status === 'done' || task.approvalStatus === 'approved') {
+      return fail('invalid_request', 'Fund the reward on an open task before approval.', 400, cors)
+    }
+    if (task.reward) return fail('conflict', 'That task already has a recorded reward.', 409, cors)
+    if (!bounty) {
+      const trustline = await checkEscrowTrustline(env, {
+        address: workerAddress,
+        ...(tokenAddress ? { token: tokenAddress } : {}),
+      })
+      if (!trustline.trusted) {
+        return fail(
+          'escrow_failed',
+          'The teammate’s Stellar wallet has no trustline for this reward token yet. Ask them to add the token trustline in Freighter, then try again. No reward was funded.',
+          409,
+          cors,
+        )
+      }
+    }
+    const prepared = await prepareEscrowFunding(env, {
+      owner: ownerStellar,
+      stroops: amount.stroops,
+      ...(tokenAddress ? { token: tokenAddress } : {}),
+      ...(bounty ? { bounty: true } : { worker: workerAddress }),
+    })
+    return json(prepared, 200, cors)
+  } catch (error) {
+    if (error instanceof EscrowError) return fail('escrow_failed', error.message, error.status, cors)
+    return teamFailure(error, cors)
+  }
+}
+
 async function handleTeamReward(env: Env, request: Request, teamId: string, cors: Record<string, string>): Promise<Response> {
   const raw = bodyRecord(await readJson(request, 16 * 1024))
   if (!raw) return fail('invalid_request', 'The reward request is invalid.', 400, cors)
@@ -663,12 +748,16 @@ async function handleTeamReward(env: Env, request: Request, teamId: string, cors
   const ownerStellar = typeof raw.ownerAddress === 'string' ? raw.ownerAddress.trim() : ''
   const tokenAddress = typeof raw.tokenAddress === 'string' ? raw.tokenAddress.trim() : ''
   const amount = parseUsdc(raw.amountUsdc)
+  const signedXdr = typeof raw.signedXdr === 'string' ? raw.signedXdr : ''
+  const preparedHash = typeof raw.preparedHash === 'string' ? raw.preparedHash.trim() : ''
+  const ownerFunded = Boolean(signedXdr || preparedHash)
   if (
     !amount
     || (!bounty && (!recipient || !isValidStellarAddress(workerAddress) || !workerAddress.startsWith('G')))
     || (workerAddress && (!isValidStellarAddress(workerAddress) || !workerAddress.startsWith('G')))
     || (ownerStellar && (!isValidStellarAddress(ownerStellar) || !ownerStellar.startsWith('G')))
     || (tokenAddress && (!isValidStellarAddress(tokenAddress) || !tokenAddress.startsWith('C')))
+    || (ownerFunded && (!signedXdr || !preparedHash || !ownerStellar))
   ) {
     return fail('invalid_request', 'Enter a valid reward amount and Stellar address.', 400, cors)
   }
@@ -715,34 +804,50 @@ async function handleTeamReward(env: Env, request: Request, teamId: string, cors
     }
   }
 
-  // Warn clearly before a reward fails if the operator balance is too low.
-  try {
-    const status = await readEscrowStatus(env)
-    if (BigInt(status.balanceStroops) < BigInt(amount.stroops)) {
-      return fail(
-        'escrow_failed',
-        `Cairn's testnet escrow balance is ${status.balanceUsdc} USDC. Add testnet USDC to the operator account before funding more rewards.`,
-        503,
-        cors,
-      )
+  // Warn clearly before an operator-funded reward fails if the operator balance is too low.
+  if (!ownerFunded) {
+    try {
+      const status = await readEscrowStatus(env)
+      if (BigInt(status.balanceStroops) < BigInt(amount.stroops)) {
+        return fail(
+          'escrow_failed',
+          `Cairn's testnet escrow balance is ${status.balanceUsdc} USDC. Add testnet USDC to the operator account before funding more rewards.`,
+          503,
+          cors,
+        )
+      }
+    } catch (error) {
+      if (error instanceof EscrowError && error.status === 503) {
+        return fail('escrow_failed', error.message, 503, cors)
+      }
+      if (error instanceof EscrowError) return fail('escrow_failed', error.message, error.status, cors)
+      throw error
     }
-  } catch (error) {
-    if (error instanceof EscrowError && error.status === 503) {
-      return fail('escrow_failed', error.message, 503, cors)
-    }
-    if (error instanceof EscrowError) return fail('escrow_failed', error.message, error.status, cors)
-    throw error
   }
 
   // Move the reward token into the escrow contract before recording it.
   let created: { escrowTaskId: string; transactionHash: string; contractId: string; token: string }
   try {
-    created = await createEscrowTask(env, {
-      ...(bounty ? { bounty: true } : { worker: workerAddress }),
-      ...(!bounty && ownerStellar ? { owner: ownerStellar } : {}),
-      ...(tokenAddress ? { token: tokenAddress } : {}),
-      stroops: amount.stroops,
-    })
+    if (ownerFunded) {
+      if (env.STELLAR_OWNER_FUNDING_READY !== '1') {
+        throw new EscrowError('Owner-funded escrow is not enabled on this Worker yet. Disconnect Freighter to use the service signer.', 503)
+      }
+      created = await submitSignedEscrowFunding(env, {
+        hash: preparedHash,
+        signedXdr,
+        owner: ownerStellar,
+        amountStroops: amount.stroops,
+        ...(bounty ? { bounty: true } : { worker: workerAddress }),
+        ...(tokenAddress ? { token: tokenAddress } : {}),
+      })
+    } else {
+      created = await createEscrowTask(env, {
+        ...(bounty ? { bounty: true } : { worker: workerAddress }),
+        ...(!bounty && ownerStellar ? { owner: ownerStellar } : {}),
+        ...(tokenAddress ? { token: tokenAddress } : {}),
+        stroops: amount.stroops,
+      })
+    }
   } catch (error) {
     if (error instanceof EscrowError) return fail('escrow_failed', error.message, error.status, cors)
     throw error
@@ -755,7 +860,7 @@ async function handleTeamReward(env: Env, request: Request, teamId: string, cors
       workerAddress: bounty ? '' : workerAddress,
       amountUsdc: amount.usdc,
       tokenAddress: created.token,
-      ownerAddress: bounty ? '' : ownerStellar,
+      ownerAddress: ownerFunded ? ownerStellar : bounty ? '' : ownerStellar,
       bounty,
       escrowTaskId: created.escrowTaskId,
       contractId: created.contractId,
@@ -768,7 +873,7 @@ async function handleTeamReward(env: Env, request: Request, teamId: string, cors
     // The team record was not updated. Refund the new escrow task so the tokens
     // are not left locked in a task that Cairn does not track.
     try {
-      await cancelEscrowTask(env, created.escrowTaskId)
+      await cancelEscrowTask(env, created.escrowTaskId, created.contractId)
     } catch {
       /* Best effort. The Worker log keeps the operation category only. */
     }
@@ -827,6 +932,8 @@ async function route(env: Env, request: Request): Promise<Response> {
   if (teamTaskMatch?.[1] && teamTaskMatch[2] && request.method === 'PATCH') return handleTeamTask(env, request, teamTaskMatch[1], teamTaskMatch[2], cors)
   const teamTrackerMatch = /^\/api\/team\/([a-z2-9]{16,32})\/tracker$/i.exec(url.pathname)
   if (teamTrackerMatch?.[1] && request.method === 'PUT') return handleTeamTracker(env, request, teamTrackerMatch[1], cors)
+  const teamRewardPrepareMatch = /^\/api\/team\/([a-z2-9]{16,32})\/rewards\/prepare$/i.exec(url.pathname)
+  if (teamRewardPrepareMatch?.[1] && request.method === 'POST') return handleTeamRewardPrepare(env, request, teamRewardPrepareMatch[1], cors)
   const teamRewardMatch = /^\/api\/team\/([a-z2-9]{16,32})\/rewards$/i.exec(url.pathname)
   if (teamRewardMatch?.[1] && request.method === 'POST') return handleTeamReward(env, request, teamRewardMatch[1], cors)
   if (url.pathname.startsWith('/api/share/') && request.method === 'GET') {
