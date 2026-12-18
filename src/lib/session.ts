@@ -12,8 +12,9 @@
  * never requires a payment. Direct teammate rewards use the same wallet bridge.
  */
 import { computed, readonly, ref } from 'vue'
-import { clearAuthToken, getAuthChallenge, hasAuthToken, setAuthToken, verifyAuth } from './api'
+import { clearAuthToken, getAuthChallenge, getStellarAuthChallenge, hasAuthToken, setAuthToken, verifyAuth, verifyStellarAuth } from './api'
 import { acquisitionSource } from './acquisition'
+import { connectStellarWallet, signStellarMessage } from './stellar'
 import {
   ProviderError,
   chooseAddressInBrowser,
@@ -93,6 +94,10 @@ export function useSession() {
     } catch {
       /* read-only, non-fatal */
     }
+  }
+
+  function isStellarAddress(value: string): boolean {
+    return /^G[A-Z2-7]{55}$/.test(value.replace(/\s+/g, ''))
   }
 
   /** Returns the connected address, or null if the user declined. */
@@ -185,6 +190,11 @@ export function useSession() {
     // already known from the Hub signer; in Pay mode it came from listAccounts.
     if (address.value && hasAuthToken(address.value)) return address.value
 
+    // Stellar identities authenticate with a SEP-53 challenge instead of Nimiq.
+    if (address.value && isStellarAddress(address.value)) {
+      return await authenticateStellar()
+    }
+
     try {
       const compact = (value: string): string => value.replace(/\s+/g, '').toUpperCase()
 
@@ -262,6 +272,70 @@ export function useSession() {
     }
   }
 
+  /** Connect a Stellar wallet as the Cairn identity. */
+  async function connectStellar(): Promise<string | null> {
+    if (mode.value === 'booting') {
+      mode.value = 'preview'
+      void boot()
+    }
+    if (address.value && isStellarAddress(address.value)) return address.value
+    lastError.value = null
+    connecting.value = true
+    try {
+      const selected = await connectStellarWallet()
+      address.value = selected
+      return selected
+    } catch (error) {
+      lastError.value = error instanceof Error ? error.message : 'Could not reach your wallet.'
+      return null
+    } finally {
+      connecting.value = false
+    }
+  }
+
+  /** Establish a short lived server session with a Stellar wallet. */
+  async function authenticateStellar(): Promise<string | null> {
+    if (mode.value === 'booting') {
+      mode.value = 'preview'
+      void boot()
+    }
+    if (localPreview) return connectStellar()
+    if (address.value && hasAuthToken(address.value)) return address.value
+
+    if (!address.value || !isStellarAddress(address.value)) {
+      const connected = await connectStellar()
+      if (!connected) return null
+    }
+    const signer = address.value
+    if (!signer) return null
+
+    const compact = (value: string): string => value.replace(/\s+/g, '').toUpperCase()
+    try {
+      lastError.value = null
+      const challenge = await getStellarAuthChallenge(signer)
+      const signed = await signStellarMessage(challenge.message, { address: signer })
+      if (compact(signed.signerAddress) !== compact(signer)) {
+        throw new Error('The wallet returned a different address. Choose the funded account again.')
+      }
+      const result = await verifyStellarAuth({
+        address: signed.signerAddress,
+        challenge: challenge.challenge,
+        signature: signed.signedMessage,
+        source: acquisitionSource(),
+      })
+      if (compact(result.address) !== compact(signer)) {
+        throw new Error('The wallet session did not match the connected wallet.')
+      }
+      address.value = result.address
+      setAuthToken(result.token, result.address)
+      return result.address
+    } catch (error) {
+      clearAuthToken()
+      lastError.value = error instanceof Error ? error.message : 'Could not verify your wallet.'
+      return null
+    }
+  }
+
   async function pay(recipient: string, valueLuna: number, note: string): Promise<SessionPayment | null> {
     if (mode.value === 'booting') await boot()
     lastError.value = null
@@ -312,7 +386,9 @@ export function useSession() {
     isPreview: computed(() => mode.value === 'preview'),
     boot,
     connect,
+    connectStellar,
     authenticate,
+    authenticateStellar,
     pay,
     disconnect,
     refreshChain,

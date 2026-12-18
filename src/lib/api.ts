@@ -68,6 +68,8 @@ export interface AuthResult {
   token: string
   address: string
   expiresAt: number
+  /** Which wallet proved this session. Old sessions may omit it. */
+  wallet?: 'nimiq' | 'stellar'
 }
 
 export interface UsageSummary {
@@ -471,6 +473,25 @@ export function verifyAuth(body: {
   source?: string
 }): Promise<AuthResult> {
   return request<AuthResult>('/auth/verify', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+/** Request a sign in message for a Stellar wallet address. */
+export function getStellarAuthChallenge(address: string): Promise<AuthChallenge> {
+  const params = new URLSearchParams({ address })
+  return request<AuthChallenge>(`/auth/stellar/challenge?${params.toString()}`)
+}
+
+/** Verify a SEP-53 Stellar wallet signature and create a short lived session. */
+export function verifyStellarAuth(body: {
+  address: string
+  challenge: string
+  signature: string
+  source?: string
+}): Promise<AuthResult> {
+  return request<AuthResult>('/auth/stellar/verify', {
     method: 'POST',
     body: JSON.stringify(body),
   })

@@ -19,6 +19,10 @@ interface FreighterApi {
     xdr: string,
     options?: { address?: string; networkPassphrase?: string },
   ) => Promise<string | { signedTxXdr?: string; error?: string | { message?: string } }>
+  signMessage?: (
+    message: string,
+    options?: { address?: string; networkPassphrase?: string },
+  ) => Promise<{ signedMessage?: string | null; signerAddress?: string; error?: string | { message?: string } }>
 }
 
 function api(): FreighterApi | null {
@@ -73,6 +77,36 @@ export async function connectStellarWallet(): Promise<string> {
   const address = addressOf(raw)
   if (!address) throw new Error('Freighter did not return a Stellar address.')
   return address
+}
+
+/** Result of Freighter's SEP-53 message signing. */
+export interface StellarSignedMessage {
+  signedMessage: string
+  signerAddress: string
+}
+
+/** Sign an arbitrary message with the connected Stellar wallet (SEP-53). */
+export async function signStellarMessage(
+  message: string,
+  options?: { address?: string; networkPassphrase?: string },
+): Promise<StellarSignedMessage> {
+  const wallet = api()
+  if (!wallet) {
+    throw new Error('Freighter is not installed in this browser. Install the Freighter extension, then try again.')
+  }
+  if (!wallet.signMessage) {
+    throw new Error('Freighter is not available to sign this message.')
+  }
+  const raw = await wallet.signMessage(message, options)
+  if (raw && typeof raw === 'object') {
+    if (raw.error) {
+      throw new Error(errorText(raw.error) ?? 'Freighter rejected the signature.')
+    }
+    if (typeof raw.signedMessage === 'string' && typeof raw.signerAddress === 'string') {
+      return { signedMessage: raw.signedMessage, signerAddress: raw.signerAddress }
+    }
+  }
+  throw new Error('Freighter did not return a signed message.')
 }
 
 /** Sign a prepared transaction XDR with the connected Stellar wallet. */

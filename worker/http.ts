@@ -7,6 +7,7 @@
  */
 import type { ApiErrorCode } from './types'
 import { blake2b } from '@noble/hashes/blake2.js'
+import { StrKey } from '@stellar/stellar-sdk'
 
 export type Cors = Record<string, string>
 
@@ -223,6 +224,21 @@ export function normalizeAddress(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const compact = value.replace(/\s+/g, '').toUpperCase()
   return addressBytes(compact) ? compact : null
+}
+
+/** Validate and normalize a Stellar account address (G...). */
+export function normalizeStellarAddress(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return StrKey.isValidEd25519PublicKey(trimmed) ? trimmed : null
+}
+
+/**
+ * Normalize either a Nimiq or a Stellar wallet address. Nimiq addresses are
+ * checked first, then Stellar. Returns null when the value is neither.
+ */
+export function normalizeWalletAddress(value: unknown): string | null {
+  return normalizeAddress(value) ?? normalizeStellarAddress(value)
 }
 
 /** UTC day, for the daily counters. Never local time — the Worker has no locale. */

@@ -222,6 +222,19 @@ async function connectIdentity(): Promise<void> {
   }
 }
 
+async function connectStellarIdentity(): Promise<void> {
+  const address = await session.connectStellar()
+  if (address) {
+    teamError.value = null
+    teamRoutes.value = listTeamRoutes(address)
+    inboxReady.value = false
+    inboxError.value = null
+    notify('Stellar wallet connected. Your address is your Cairn identity.', 'success')
+  } else {
+    notify(session.lastError.value ?? 'Choose a wallet to continue.', 'error')
+  }
+}
+
 function disconnectIdentity(): void {
   session.disconnect()
   teamError.value = null
@@ -1343,6 +1356,7 @@ function ownIt(): void {
       @submit="generate"
       @example="openExample"
       @connect="connectIdentity"
+      @connect-stellar="connectStellarIdentity"
       @disconnect="disconnectIdentity"
       @open-team="openPendingTeam"
     />

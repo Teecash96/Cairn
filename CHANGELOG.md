@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add Stellar wallet sign-in auth endpoints (`/api/auth/stellar/challenge` and `/api/auth/stellar/verify`) with SEP-53 signature checks, session wallet labels, and tests. Existing Nimiq sessions and challenges keep working.
+- Allow Stellar addresses to own and join protected team workspaces with the same roles and permissions as Nimiq addresses; existing Nimiq teams keep working.
+- Add a Freighter `signMessage` bridge and Stellar sign-in path in the session layer, so a Stellar wallet can authenticate and use team workspaces.
 - Add owner-funded Stellar escrow, per-reward contract routing so existing tasks and proof receipts stay usable after a contract deploy, and a tested owner-funded testnet contract. The live Worker keeps `STELLAR_OWNER_FUNDING_READY=0` until the rollout plan is run.
 - Add a public escrow status page, builder and team delivery history, and public escrow/history API routes.
 - Add an embeddable verified-delivery SVG badge and Markdown snippet on builder history pages.

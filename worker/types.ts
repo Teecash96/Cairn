@@ -253,6 +253,8 @@ export interface PlanChanges {
 
 // -- wire shapes (mirrors src/lib/api.ts) -----------------------------------
 
+export type WalletKind = 'nimiq' | 'stellar'
+
 export interface AuthChallengeRecord {
   /** Optional when the challenge was requested before Hub returns its signer. */
   address: string | null
@@ -260,12 +262,16 @@ export interface AuthChallengeRecord {
   expiresAt: number
   ip: string
   used?: boolean
+  /** Missing on old Nimiq records; those records are valid Nimiq challenges. */
+  wallet?: WalletKind
 }
 
 export interface SessionRecord {
   address: string
   createdAt: number
   expiresAt: number
+  /** Missing on old Nimiq sessions; those sessions are valid Nimiq sessions. */
+  wallet?: WalletKind
 }
 
 export interface CreditState {

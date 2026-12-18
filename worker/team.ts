@@ -10,7 +10,7 @@
  * notes, priorities, and dependency details never cross this module.
  */
 import { clampTeamBuild } from './shape'
-import { normalizeAddress, token } from './http'
+import { normalizeWalletAddress, token } from './http'
 import type { Env, PublicBuildPlan, TaskReward, TeamActivity, TeamMember, TeamRecord, TeamRole } from './types'
 
 const TEAM_TTL = 60 * 60 * 24 * 365
@@ -108,7 +108,7 @@ function recordOrThrow(record: TeamRecord | null): TeamRecord {
     throw new TeamError('not_found', 'That team workspace does not exist.', 404)
   }
 
-  const owner = normalizeAddress(record.owner)
+  const owner = normalizeWalletAddress(record.owner)
   if (!owner || typeof record.name !== 'string' || record.name.length > NAME_MAX) {
     throw new TeamError('not_found', 'That team workspace does not exist.', 404)
   }
@@ -126,7 +126,7 @@ function recordOrThrow(record: TeamRecord | null): TeamRecord {
       throw new TeamError('not_found', 'That team workspace does not exist.', 404)
     }
     const raw = item as Partial<TeamMember>
-    const address = normalizeAddress(raw.address)
+    const address = normalizeWalletAddress(raw.address)
     const memberRole = role(raw.role)
     if (!address || !memberRole || seen.has(address) || !Number.isFinite(raw.createdAt)) {
       throw new TeamError('not_found', 'That team workspace does not exist.', 404)
@@ -229,7 +229,7 @@ export async function createTeam(
   input: CreateTeamInput,
   appUrl: string,
 ): Promise<TeamView> {
-  const address = normalizeAddress(owner)
+  const address = normalizeWalletAddress(owner)
   const planId = typeof input.planId === 'string' ? input.planId.trim() : ''
   if (!address || !validPlanId(planId)) {
     throw new TeamError('invalid_request', 'The plan identity is invalid.', 400)
@@ -286,7 +286,7 @@ async function rawGetTeam(
   addressValue: string,
   appUrl: string,
 ): Promise<TeamView> {
-  const address = normalizeAddress(addressValue)
+  const address = normalizeWalletAddress(addressValue)
   if (!address) throw new TeamError('invalid_request', 'The wallet address is invalid.', 400)
   const record = recordOrThrow(await readRecord(env, teamId))
   return viewOf(record, address, appUrl)
@@ -300,8 +300,8 @@ async function rawAddMember(
   roleValue: unknown,
   appUrl: string,
 ): Promise<TeamView> {
-  const owner = normalizeAddress(ownerValue)
-  const member = normalizeAddress(memberValue)
+  const owner = normalizeWalletAddress(ownerValue)
+  const member = normalizeWalletAddress(memberValue)
   const memberRole = role(roleValue)
   if (!owner || !member || !memberRole) throw new TeamError('invalid_request', 'Enter a valid wallet and role.', 400)
   const record = recordOrThrow(await readRecord(env, teamId))
@@ -327,8 +327,8 @@ async function rawUpdateMember(
   roleValue: unknown,
   appUrl: string,
 ): Promise<TeamView> {
-  const owner = normalizeAddress(ownerValue)
-  const member = normalizeAddress(memberValue)
+  const owner = normalizeWalletAddress(ownerValue)
+  const member = normalizeWalletAddress(memberValue)
   const memberRole = role(roleValue)
   if (!owner || !member || !memberRole) throw new TeamError('invalid_request', 'Enter a valid role.', 400)
   const record = recordOrThrow(await readRecord(env, teamId))
@@ -349,8 +349,8 @@ async function rawRemoveMember(
   memberValue: unknown,
   appUrl: string,
 ): Promise<TeamView> {
-  const owner = normalizeAddress(ownerValue)
-  const member = normalizeAddress(memberValue)
+  const owner = normalizeWalletAddress(ownerValue)
+  const member = normalizeWalletAddress(memberValue)
   if (!owner || !member) throw new TeamError('invalid_request', 'The wallet address is invalid.', 400)
   const record = recordOrThrow(await readRecord(env, teamId))
   requireOwner(record, owner)
@@ -374,7 +374,7 @@ async function rawUpdateTracker(
   revisionValue: unknown,
   appUrl: string,
 ): Promise<TeamView> {
-  const address = normalizeAddress(addressValue)
+  const address = normalizeWalletAddress(addressValue)
   if (!address || typeof revisionValue !== 'number' || !Number.isInteger(revisionValue) || revisionValue < 1) {
     throw new TeamError('invalid_request', 'The tracker update is invalid.', 400)
   }
@@ -405,7 +405,7 @@ async function rawRecordReward(
 }
 
 async function rawDeleteTeam(env: Env, teamId: string, ownerValue: string, appUrl: string): Promise<TeamView> {
-  const owner = normalizeAddress(ownerValue)
+  const owner = normalizeWalletAddress(ownerValue)
   if (!owner) throw new TeamError('invalid_request', 'The wallet address is invalid.', 400)
   const record = recordOrThrow(await readRecord(env, teamId))
   requireOwner(record, owner)
@@ -436,7 +436,7 @@ function applyTaskAction(
   const task = record.build.milestones.flatMap((milestone) => milestone.tasks).find((candidate) => candidate.id === taskId)
   if (!task) throw new TeamError('not_found', 'That team task does not exist.', 404)
   const note = typeof noteValue === 'string' ? noteValue.trim().slice(0, 500) : ''
-  const assignee = normalizeAddress(assigneeValue)
+  const assignee = normalizeWalletAddress(assigneeValue)
   let action: TeamActivity['action']
   let detail = note
 
@@ -661,14 +661,14 @@ interface CommandResult {
 function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResult {
   switch (command.action) {
     case 'get': {
-      const address = normalizeAddress(command.address)
+      const address = normalizeWalletAddress(command.address)
       if (!address) throw new TeamError('invalid_request', 'The wallet address is invalid.', 400)
       requireAccess(record, address)
       return { record, address, changed: false }
     }
     case 'add': {
-      const owner = normalizeAddress(command.owner)
-      const member = normalizeAddress(command.member)
+      const owner = normalizeWalletAddress(command.owner)
+      const member = normalizeWalletAddress(command.member)
       const memberRole = role(command.role)
       if (!owner || !member || !memberRole) throw new TeamError('invalid_request', 'Enter a valid wallet and role.', 400)
       requireOwner(record, owner)
@@ -690,8 +690,8 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
       }
     }
     case 'update-member': {
-      const owner = normalizeAddress(command.owner)
-      const member = normalizeAddress(command.member)
+      const owner = normalizeWalletAddress(command.owner)
+      const member = normalizeWalletAddress(command.member)
       const memberRole = role(command.role)
       if (!owner || !member || !memberRole) throw new TeamError('invalid_request', 'Enter a valid role.', 400)
       requireOwner(record, owner)
@@ -714,8 +714,8 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
       }
     }
     case 'remove': {
-      const owner = normalizeAddress(command.owner)
-      const member = normalizeAddress(command.member)
+      const owner = normalizeWalletAddress(command.owner)
+      const member = normalizeWalletAddress(command.member)
       if (!owner || !member) throw new TeamError('invalid_request', 'The wallet address is invalid.', 400)
       requireOwner(record, owner)
       if (!record.members.some((item) => item.address === member)) {
@@ -734,7 +734,7 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
       }
     }
     case 'update-tracker': {
-      const address = normalizeAddress(command.address)
+      const address = normalizeWalletAddress(command.address)
       if (!address || typeof command.revision !== 'number' || !Number.isInteger(command.revision) || command.revision < 1) {
         throw new TeamError('invalid_request', 'The tracker update is invalid.', 400)
       }
@@ -756,9 +756,9 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
       }
     }
     case 'record-reward': {
-      const owner = normalizeAddress(command.owner)
+      const owner = normalizeWalletAddress(command.owner)
       const bounty = command.bounty === true
-      const recipient = normalizeAddress(command.recipient)
+      const recipient = normalizeWalletAddress(command.recipient)
       const taskId = typeof command.taskId === 'string' ? command.taskId : ''
       if (!owner || (!recipient && !bounty) || !Number.isInteger(command.revision)) {
         throw new TeamError('invalid_request', 'The reward details are invalid.', 400)
@@ -812,7 +812,7 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
       }
     }
     case 'task': {
-      const address = normalizeAddress(command.address)
+      const address = normalizeWalletAddress(command.address)
       if (!address || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(command.taskId) ||
           !['assign', 'submit', 'approve', 'return', 'refund', 'claim', 'claim-bounty'].includes(command.operation)) {
         throw new TeamError('invalid_request', 'The task action is invalid.', 400)
@@ -919,7 +919,7 @@ function applyTeamCommand(record: TeamRecord, command: TeamCommand): CommandResu
       })
     }
     case 'delete-team': {
-      const owner = normalizeAddress(command.owner)
+      const owner = normalizeWalletAddress(command.owner)
       if (!owner) throw new TeamError('invalid_request', 'The wallet address is invalid.', 400)
       requireOwner(record, owner)
       const now = Date.now()
@@ -1072,13 +1072,13 @@ export async function getTeam(
   appUrl: string,
 ): Promise<TeamView> {
   const result = await coordinated(env, { action: 'get', teamId, address, appUrl })
-  const normalized = normalizeAddress(address)
+  const normalized = normalizeWalletAddress(address)
   if (normalized) await addWalletTeam(env, normalized, teamId)
   return result
 }
 
 export async function listTeams(env: Env, addressValue: string, appUrl: string): Promise<TeamSummary[]> {
-  const address = normalizeAddress(addressValue)
+  const address = normalizeWalletAddress(addressValue)
   if (!address) throw new TeamError('invalid_request', 'The wallet address is invalid.', 400)
   const teamIds = await readWalletTeams(env, address)
   const results = await Promise.allSettled(teamIds.map((teamId) => getTeam(env, teamId, address, appUrl)))
@@ -1110,7 +1110,7 @@ export async function addMember(
   appUrl: string,
 ): Promise<TeamView> {
   const result = await coordinated(env, { action: 'add', teamId, owner, member, role: memberRole, appUrl })
-  const address = normalizeAddress(member)
+  const address = normalizeWalletAddress(member)
   if (address) await addWalletTeam(env, address, teamId)
   return result
 }
@@ -1134,7 +1134,7 @@ export async function removeMember(
   appUrl: string,
 ): Promise<TeamView> {
   const result = await coordinated(env, { action: 'remove', teamId, owner, member, appUrl })
-  const address = normalizeAddress(member)
+  const address = normalizeWalletAddress(member)
   if (address) await removeWalletTeam(env, address, teamId)
   return result
 }
