@@ -224,7 +224,7 @@ async function connectIdentity(): Promise<void> {
 
 async function connectStellarIdentity(): Promise<void> {
   if (!stellarWalletAvailable()) {
-    notify('Stellar sign-in needs the Freighter extension in a desktop browser. On mobile, connect a Nimiq wallet instead.', 'info')
+    notify('Stellar sign-in needs Freighter. On mobile, open this page in the Freighter app browser, or connect a Nimiq wallet.', 'info')
     return
   }
   const address = await session.connectStellar()

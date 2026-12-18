@@ -214,7 +214,7 @@ function submit(): void {
           {{ walletBusy ? 'Connecting wallet…' : 'Connect wallet' }}
         </button>
         <p v-if="!stellarWalletAvailable()" class="wallet-card__next faint">
-          Stellar sign-in needs the Freighter extension in a desktop browser. On mobile, connect a Nimiq wallet instead.
+          Stellar sign-in needs Freighter. On mobile, open this page in the Freighter app browser, or connect a Nimiq wallet.
         </p>
         <button
           v-if="stellarWalletAvailable()"

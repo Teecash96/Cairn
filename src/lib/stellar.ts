@@ -27,8 +27,8 @@ interface FreighterApi {
 
 function api(): FreighterApi | null {
   if (typeof window === 'undefined') return null
-  const win = window as unknown as { freighterApi?: FreighterApi; freighter?: FreighterApi }
-  return win.freighterApi ?? win.freighter ?? null
+  const win = window as unknown as { freighterApi?: FreighterApi; freighter?: FreighterApi; stellar?: FreighterApi }
+  return win.freighterApi ?? win.freighter ?? win.stellar ?? null
 }
 
 export function stellarWalletAvailable(): boolean {
