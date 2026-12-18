@@ -39,7 +39,12 @@ const emit = defineEmits<{
   import: [text: string]
   connect: []
   'refresh-inbox': []
+  'claim-inbox': [teamId: string, taskId: string]
 }>()
+
+function relayClaim(teamId: string, taskId: string): void {
+  emit('claim-inbox', teamId, taskId)
+}
 
 /** Id of the row whose actions are showing, if any. */
 const openRow = ref<string | null>(null)
@@ -106,6 +111,7 @@ function commitRename(id: string): void {
       @refresh="emit('refresh-inbox')"
       @open-personal="emit('open', $event)"
       @open-team="emit('open-team', $event)"
+      @claim="relayClaim"
     />
 
     <div class="storage-note">

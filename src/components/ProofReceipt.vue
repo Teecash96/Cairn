@@ -103,6 +103,9 @@ onMounted(load)
           <a v-if="receipt.releaseTransactionHash" :href="`${receipt.explorerBase}/tx/${receipt.releaseTransactionHash}`" target="_blank" rel="noopener noreferrer">Release transaction ↗</a>
           <a v-if="receipt.proofTransactionHash" :href="`${receipt.explorerBase}/tx/${receipt.proofTransactionHash}`" target="_blank" rel="noopener noreferrer">Proof transaction ↗</a>
           <a v-if="receipt.contractId" :href="`${receipt.explorerBase}/contract/${receipt.contractId}`" target="_blank" rel="noopener noreferrer">Escrow contract ↗</a>
+          <a :href="`/builder/${receipt.workerAddress}`">Builder history →</a>
+          <a :href="`/team-history/${receipt.teamId}`">Team history →</a>
+          <a href="/escrow">All escrow tasks →</a>
         </div>
         <p class="receipt-note">Cairn stores only the proof hash on-chain. The completion note stays in the private team workspace. Anyone can share this receipt link; it shows no wallet addresses from the team login and no private task notes.</p>
       </section>

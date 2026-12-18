@@ -27,7 +27,8 @@
 [Daily execution](docs/product/daily-execution-loop.md) ·
 [Usage method](docs/product/usage-evidence.md) ·
 [Competition improvements](docs/product/competition-improvements.md) ·
-[Release checklist](docs/release-checklist.md)
+[Release checklist](docs/release-checklist.md) ·
+[Demo pack and real-wallet rehearsal](docs/demo-script.md)
 
 ![Cairn turns a rough idea into work that ships through planning, focus, validation, collaboration, rewards, and release.](docs/screenshots/cairn-01-social-preview.png)
 
@@ -312,8 +313,10 @@ The deployed Worker serves a small information layer beside the mini app:
    claims.
 2. `/faq` answers product, timing, free access, sharing, and privacy questions.
 3. `/privacy` explains data handling in plain language.
-4. `/thank-you` is a simple completion page for links and demos.
-5. Unknown routes show a branded 404 page.
+4. `/escrow` lists every indexed escrow task with its status, funding or release transaction, and proof receipt links.
+5. `/builder/<stellarAddress>` and `/team-history/<teamId>` show public delivery history built from released proof receipts.
+6. `/thank-you` is a simple completion page for links and demos.
+7. Unknown routes show a branded 404 page.
 
 The app has a clear response promise: most plans are ready in under 30 seconds.
 The public pages use canonical URLs, Open Graph metadata, a social card,
@@ -495,15 +498,17 @@ Team owners can fund a reward for an assigned task before approval, or as an ope
 
 The flow:
 
-- **Assigned reward:** `create_task`, `create_task_for`, or `create_task_for_owner` moves the reward from the operator into the contract for a worker address. If Freighter is connected when funding, the on-chain task owner is the owner's Stellar wallet and the Worker stores `ownerAddress`; refunds still return to the funder (the operator).
-- **Open bounty:** `create_bounty` funds a task with no worker. Any team Editor can claim it and add their Stellar address; the Worker calls `set_worker`, then assigns the task to that Editor. Open bounties live inside one team workspace, not a public marketplace.
+- **Assigned reward:** `create_task`, `create_task_for`, or `create_task_for_owner` moves the reward from the operator into the contract for a worker address. If Freighter is connected when funding and the Worker has `STELLAR_OWNER_FUNDING_READY=1`, the owner signs `create_task_from_owner` in Freighter so the reward moves directly from the owner wallet. Otherwise the operator funds it, and the on-chain task owner is the owner's Stellar wallet while refunds return to the operator.
+- **Open bounty:** `create_bounty` (or `create_bounty_from_owner` for owner-funded escrow) funds a task with no worker. Any team Editor can claim it and add their Stellar address; the Worker calls `set_worker`, then assigns the task to that Editor. Open bounties live inside one team workspace, not a public marketplace.
 - **Proof and deadline:** `submit_proof(task_id, proof_hash, claim_deadline)` stores the 32-byte SHA-256 hash of the trimmed completion note and the deadline. After the deadline, anyone can call `claim(task_id)` and the contract pays the recorded worker.
-- **Approve or refund:** `approve(task_id)` pays the recorded worker. `cancel(task_id)` refunds the funder, but only before a proof is recorded. Both require the task owner's signature. For user-owned rewards, the Worker prepares an unsigned transaction, Freighter signs it, and the Worker verifies and submits the signed XDR. Tasks without a user owner use the operator fallback signer.
+- **Approve or refund:** `approve(task_id)` pays the recorded worker. `cancel(task_id)` refunds the funder, but only before a proof is recorded. Both require the task owner's signature. For user-owned rewards, the Worker prepares an unsigned transaction, Freighter signs it, and the Worker verifies and submits the signed XDR. Tasks without a user owner use the operator fallback signer. Owner-funded tasks use the owner's Stellar wallet as both owner and funder, so refunds return to the owner.
 - **Per-task token:** each task stores its own token contract. The reward sheet accepts an optional Stellar asset contract (`C…`); blank uses the contract default test USDC. The worker Stellar wallet must hold a trustline for a classic asset such as test USDC before it can receive it.
-- **Public proof receipt:** `/proof/<teamId>/<taskId>` shows the released reward and checks the task on Stellar testnet. When the on-chain status and worker match, it shows **Verified on Stellar testnet**.
-- **Balance and trustline warnings:** `/api/escrow/status` checks the operator balance. The Team panel and reward sheet warn below 10 USDC, and funding stops with a clear error when the balance is less than the reward. `/api/escrow/trustline` checks the worker wallet with a simulated token transfer; the reward sheet warns and disables funding when the worker has no trustline, and the Worker checks again before any escrow transaction or bounty claim.
+- **Balance and trustline warnings:** `/api/escrow/status` checks the operator balance and whether owner-funded escrow is enabled. The Team panel and reward sheet warn below 10 USDC, and funding stops with a clear error when the balance is less than the reward. `/api/escrow/trustline` checks the wallet with a simulated token transfer. The reward sheet warns and disables funding when the worker has no trustline. The claim-bounty sheet checks the editor's wallet before any claim request; the warning stays visible, the button is disabled, and no request is sent. Both sheets show step-by-step trustline help with copy buttons for the test USDC issuer and token contract. The Worker checks the trustline again before any escrow transaction or bounty claim.
+- **AI reward planner:** owners can ask the AI to suggest a USDC amount and assigned or open-bounty mode for every unfunded task. The owner reviews and edits each suggestion before funding.
+- **Wallet inbox reminders:** the wallet inbox shows review reminders before an escrow claim deadline, a due-soon reminder for workers, and a one-click **Claim after deadline** action when the deadline has passed.
+- **Public proof receipt and history:** `/proof/<teamId>/<taskId>` shows the released reward and checks the task on Stellar testnet. When the on-chain status and worker match, it shows **Verified on Stellar testnet**. `/builder/<stellarAddress>` and `/team-history/<teamId>` list released deliveries and totals. `/escrow` lists every tracked escrow task with its status and transaction links.
 
-**Trust model:** the Worker runs one Stellar service account, the **operator**, for creating tasks, assigning bounty workers, recording proofs, deadline claims, and fallback approvals/refunds. Cairn users sign in with Nimiq wallets and can connect Freighter for Stellar ownership. The Worker checks the Nimiq wallet session and team role before every action. For user-owned rewards, the contract checks the user's Stellar signature for approve and cancel. The operator cannot send escrow funds to any address except the recorded worker (on approve or claim) or the funder (on cancel). See [trust model](contracts/task-escrow/README.md#trust-model).
+**Trust model:** the Worker runs one Stellar service account, the **operator**, for creating tasks, assigning bounty workers, recording proofs, deadline claims, and fallback funding/approvals/refunds. Cairn users sign in with Nimiq wallets and can connect Freighter for Stellar ownership and owner-funded escrow. The Worker checks the Nimiq wallet session and team role before every action. For user-owned rewards, the contract checks the user's Stellar signature for approve and cancel; for owner-funded tasks it also checks the owner's signature to move the reward from the owner wallet. The operator cannot send escrow funds to any address except the recorded worker (on approve or claim) or the funder (on cancel). See [trust model](contracts/task-escrow/README.md#trust-model).
 
 ### Contract ID and transactions
 
@@ -559,22 +564,22 @@ inspection.
 
 ### What works now
 
-- **Escrow contract:** assigned creation (`create_task`, `create_task_for`, `create_task_for_owner`), open bounty creation (`create_bounty`), `set_worker`, `submit_proof` with a claim deadline, owner-signed `approve` and `cancel`, deadline `claim`, per-task token, and `get_task` reads. 18 contract tests cover owner and operator auth, paying only once, one proof per task, refund only before proof, bounty worker assignment, deadline claims, per-task tokens, and unknown tasks.
-- **Worker:** calls the contract through `@stellar/stellar-sdk` on Soroban testnet RPC. It supports Freighter preparation and signed submission for approve/refund (with a stored prepared-hash check), operator fallback, open bounty claims, proof deadlines, per-task tokens, token/operator status, public proof receipts, usage events, and clear trustline/state errors.
-- **Task board and sheets:** show reward status badges, escrow links, claim deadlines, open bounty claim buttons, claim-after-deadline buttons, low-balance warnings, Freighter connection status, optional token address, and a public proof receipt page.
-- **Live testnet flows (deployed site, mobile viewport):** see the plain status paragraph above and the transaction table. The flows covered Freighter-signed refund, open bounty funding and proof, assigned reward release after approval, public receipt verification, and usage counts.
-- **Checks that pass:** `npm run check` (typecheck, 108 tests, secret scan, dependency audit, build), `npm run test:e2e` (7 Playwright tests), and contract `cargo test` (18 tests) plus the WASM release build.
+- **Escrow contract:** assigned creation (`create_task`, `create_task_for`, `create_task_for_owner`, `create_task_from_owner`), open bounty creation (`create_bounty`, `create_bounty_from_owner`), `set_worker`, `submit_proof` with a claim deadline, owner-signed `approve` and `cancel`, deadline `claim`, per-task token, and `get_task` reads. 20 contract tests cover owner and operator auth, owner-funded task and bounty creation, paying only once, one proof per task, refund only before proof, bounty worker assignment, deadline claims, per-task tokens, and unknown tasks.
+- **Worker:** calls the contract through `@stellar/stellar-sdk` on Soroban testnet RPC. It supports Freighter preparation and signed submission for owner-funded creation, approve, and refund (with a stored prepared-hash check), operator fallback, open bounty claims, proof deadlines, per-task tokens, token/operator status, public proof receipts, public escrow and delivery history indexes, AI reward suggestions, usage events, and clear trustline/state errors.
+- **Task board and sheets:** show reward status badges, escrow links, claim deadlines, open bounty claim buttons, claim-after-deadline buttons, low-balance warnings, Freighter connection status, optional token address, trustline setup help, pre-claim trustline warnings, an AI reward planner, and public proof receipt, escrow, and delivery history pages.
+- **Live testnet flows (deployed site, mobile viewport):** see the plain status paragraph above and the transaction table. The flows covered Freighter-signed refund, open bounty funding and proof, assigned reward release after approval, public receipt verification, usage counts, and a no-trustline claim warning that blocked the claim before any request was sent.
+- **Checks that pass:** `npm run check` (typecheck, tests, secret scan, dependency audit, build), `npm run test:e2e`, and contract `cargo test` (20 tests) plus the WASM release build.
 - **Original Cairn features:** plans, Today, Track, team workspaces, sign-in, and public shares still work as before. Existing NIM reward records still display.
 
 ### What is unfinished
 
-- **Real device and real wallet UI.** The live test used headless Chromium with local Nimiq-compatible test signers and a Freighter-compatible test signer, not a physical phone in Nimiq Pay and not the real Freighter browser extension. The mobile layout was checked at 390 px, but a real Nimiq Pay WebView run is still recommended before the demo video.
-- **Operator fallback remains.** The Worker still holds one Stellar service key for creating tasks, assigning bounty workers, recording proofs, deadline claims, and approvals/refunds when the owner has not connected Freighter or when a task is an open bounty. Users can own and sign approvals/refunds with Freighter, but the system is not fully trustless.
-- **Worker trustlines are not checked before funding.** A worker Stellar wallet must hold a trustline for the reward asset (for test USDC) before it can receive a classic asset. The UI hint and Worker error now explain this; a pre-funding trustline check is not implemented.
+- **Real device and real wallet UI.** The live test used headless Chromium with local Nimiq-compatible test signers and a Freighter-compatible test signer, not a physical phone in Nimiq Pay and not the real Freighter browser extension. Use [the demo pack and rehearsal checklist](docs/demo-script.md) before the demo video.
+- **Owner-funded escrow is ready for the Worker switch.** Testnet contract `CDB6PESU45KTWKSOF7M5MXH4OZUN4LKV3WCYMHS5TN4XOP22RT6DVLOB` has both owner-funding methods and passed assigned reward, bounty deadline-claim, and owner refund flows. The Worker now uses each reward's stored `contractId`, so old tasks stay on old contract `CBN3M5LL3KOMMT7KQQW5MYJYET5YIKPAFSUV5KEVKEQJ2GX3FLW3YG6X`. The deployed Worker still points to the old contract with `STELLAR_OWNER_FUNDING_READY=0`; follow [the rollout plan](docs/owner-funded-escrow-rollout.md) to switch safely. Until then the live Worker keeps using the operator funder.
+- **Operator fallback remains.** The Worker still holds one Stellar service key for operator-funded tasks, assigning bounty workers, recording proofs, deadline claims, and fallback approvals/refunds. Users can own and sign approvals/refunds with Freighter, and owner-funded escrow removes the operator from funding.
 - **Open bounties are team-level.** Any Editor in the team workspace can claim a funded unassigned task. There is no public cross-team bounty marketplace.
-- **Test artifact.** The live open bounty (on-chain task 1) stayed in `ProofSubmitted` because its random test worker wallet had no USDC trustline. The Worker now explains this case clearly, and a separate task with a funded trustline wallet released successfully. The test team and this small testnet escrow remain for inspection.
+- **Test artifact.** The live open bounty (on-chain task 1) stayed in `ProofSubmitted` because its random test worker wallet had no USDC trustline. The Worker now explains this case clearly, and a separate task with a funded trustline wallet released successfully. The two remaining test teams are listed in [the demo pack](docs/demo-script.md#test-data-cleanup); four old synthetic test teams were deleted from the deployed store.
 - **Deadline claim and custom token coverage.** Deadline claim and per-task token paths pass contract tests and Worker unit tests; the live run did not wait out a 14-day deadline or pay a second asset.
-- **Funding the operator** is manual. The operator account must hold testnet USDC (and a trustline for the asset) before rewards can be funded. There is no faucet or on-ramp in the app. The operator key is stored locally in `cairn/.stellar/` (gitignored). Back it up with `scripts/backup-operator-key.sh` and follow the [key backup and recovery steps](contracts/task-escrow/README.md#key-backup-and-recovery).
+- **Funding the operator** is manual while owner-funded escrow is off. The operator account must hold testnet USDC (and a trustline for the asset) before operator-funded rewards can be sent. There is no faucet or on-ramp in the app. The operator key is stored locally in `cairn/.stellar/` (gitignored). Back it up with `scripts/backup-operator-key.sh` and follow the [key backup and recovery steps](contracts/task-escrow/README.md#key-backup-and-recovery).
 - **Older docs and four planner screenshots** still describe the original Nimiq-only build. The social card, escrow board, proof receipt, privacy copy, and main docs now describe the Stellar escrow.
 - **Contract limits.** Not audited, testnet only, task IDs are a counter from 0, no delete, and task storage has a ~30-day TTL unless touched. See [known limits](contracts/task-escrow/README.md#known-limits).
 
@@ -585,13 +590,13 @@ inspection.
 npm install
 npm run dev          # UI at http://localhost:5173
 npm run typecheck
-npm test             # 108 tests
+npm test             # 120 tests
 npm run test:e2e     # 7 Playwright tests (run npx playwright install chromium first)
 npm run build
 
 # 2. Escrow contract
 cd contracts/task-escrow
-cargo test                                   # 18 tests
+cargo test                                   # 20 tests
 cargo build --target wasm32v1-none --release # writes target/wasm32v1-none/release/task_escrow.wasm
 ```
 
@@ -602,7 +607,11 @@ rewards. Without them, funding a reward returns `escrow_failed` (HTTP 503).
 
 To deploy the escrow to Stellar testnet, follow the steps in
 [`contracts/task-escrow/README.md`](contracts/task-escrow/README.md#deploy-to-testnet).
-Then set `STELLAR_ESCROW_CONTRACT` in `wrangler.toml` and run:
+For a contract switch on an existing deployment, follow
+[`docs/owner-funded-escrow-rollout.md`](docs/owner-funded-escrow-rollout.md).
+Existing rewards keep their stored contract ID. Set `STELLAR_ESCROW_CONTRACT`
+in `wrangler.toml` only after the compatibility Worker is live, and set
+`STELLAR_OWNER_FUNDING_READY=1` in the same deploy. Set the operator secret with:
 
 ```sh
 wrangler secret put STELLAR_ESCROW_SECRET   # operator secret key (testnet only)

@@ -90,6 +90,46 @@ test('returns no wallet actions until an identity is connected', () => {
   const plan = createExamplePlan()
   const inbox = buildWalletInbox([plan], [], null)
   assert.deepEqual(inbox, {
-    myWork: [], approvals: [], rewardsToSend: [], rewardsReceived: [], blocked: [], activity: [],
+    myWork: [], approvals: [], rewardsToSend: [], rewardsReceived: [], blocked: [], reminders: [], activity: [],
   })
+})
+
+test('adds escrow deadline reminders for owners and editors, including a claimable reminder', () => {
+  const plan = createExamplePlan()
+  const task = plan.build.milestones[0]!.tasks[0]!
+  Object.assign(task, {
+    assignee: wallet,
+    status: 'in_progress',
+    approvalStatus: 'pending',
+    reward: {
+      recipient: wallet, workerAddress: 'G'.padEnd(56, 'A'), amountUsdc: '4',
+      escrowTaskId: '1', contractId: 'C'.padEnd(56, 'A'), status: 'proof_submitted',
+      proofHash: 'ab'.repeat(32), claimDeadline: Math.floor(Date.parse('2026-09-22T10:00:00Z') / 1000),
+      transactionHash: 'cd'.repeat(32), createdAt: 200,
+    },
+  })
+
+  // The deadline passed earlier today. Reminders must follow the current time,
+  // not the start of the day, so the claim action is available right away.
+  const afternoon = Math.floor(Date.parse('2026-09-22T12:00:00Z') / 1000)
+  const ownerInbox = buildWalletInbox([], [teamFrom(plan, 'team-owner', 'owner')], teammate, '2026-09-22', afternoon)
+  assert.equal(ownerInbox.reminders.length, 1)
+  assert.equal(ownerInbox.reminders[0]?.kind, 'review_proof')
+  assert.equal(ownerInbox.reminders[0]?.claimable, false)
+  assert.match(ownerInbox.reminders[0]?.label ?? '', /Claim deadline passed/)
+
+  const editorInbox = buildWalletInbox([], [teamFrom(plan, 'team-editor', 'editor')], wallet, '2026-09-22', afternoon)
+  assert.equal(editorInbox.reminders.length, 1)
+  assert.equal(editorInbox.reminders[0]?.kind, 'claim_ready')
+  assert.equal(editorInbox.reminders[0]?.claimable, true)
+  assert.equal(editorInbox.reminders[0]?.teamId, 'team-editor')
+  assert.equal(editorInbox.reminders[0]?.taskId, task.id)
+
+  // Before the deadline, the editor sees a due-soon reminder, not a claimable one.
+  const upcoming = buildWalletInbox(
+    [], [teamFrom(plan, 'team-editor', 'editor')], wallet, '2026-09-20',
+    Math.floor(Date.parse('2026-09-20T12:00:00Z') / 1000),
+  )
+  assert.equal(upcoming.reminders[0]?.kind, 'claim_deadline')
+  assert.equal(upcoming.reminders[0]?.claimable, false)
 })

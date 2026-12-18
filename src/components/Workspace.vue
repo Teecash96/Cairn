@@ -75,6 +75,7 @@ const emit = defineEmits<{
   'team-copy': [url: string]
   'team-reward': [address: string]
   'team-reward-open': []
+  'team-reward-plan': []
   'team-connect-stellar': []
   'team-delete': []
   'track-change': [build: BuildPlan]
@@ -429,7 +430,7 @@ function onTabKey(event: KeyboardEvent): void {
           <p class="eyebrow">Secondary workspace</p>
           <h3>Team access</h3>
         </div>
-        <TeamPanel :team-id="teamPanel.teamId" :owner="teamPanel.owner" :role="teamPanel.role" :members="teamPanel.members" :invite-url="teamPanel.inviteUrl" :loading="teamPanel.loading" :error="teamPanel.error" :syncing="teamSyncing" :completed-tasks="completedTasks" :stellar-address="teamPanel.stellarAddress" :escrow-status="teamPanel.escrowStatus" @create="emit('team-create')" @add="teamAdd" @update="teamUpdate" @remove="emit('team-remove', $event)" @copy="emit('team-copy', $event)" @reward="emit('team-reward', $event)" @reward-open="emit('team-reward-open')" @connect-stellar="emit('team-connect-stellar')" @delete="emit('team-delete')" @open-track="openTrackFromTeam" />
+        <TeamPanel :team-id="teamPanel.teamId" :owner="teamPanel.owner" :role="teamPanel.role" :members="teamPanel.members" :invite-url="teamPanel.inviteUrl" :loading="teamPanel.loading" :error="teamPanel.error" :syncing="teamSyncing" :completed-tasks="completedTasks" :stellar-address="teamPanel.stellarAddress" :escrow-status="teamPanel.escrowStatus" @create="emit('team-create')" @add="teamAdd" @update="teamUpdate" @remove="emit('team-remove', $event)" @copy="emit('team-copy', $event)" @reward="emit('team-reward', $event)" @reward-open="emit('team-reward-open')" @reward-plan="emit('team-reward-plan')" @connect-stellar="emit('team-connect-stellar')" @delete="emit('team-delete')" @open-track="openTrackFromTeam" />
       </section>
 
       <div v-if="tab !== 'team' && tab !== 'today'" class="context-action">

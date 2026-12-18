@@ -151,6 +151,63 @@ export interface EscrowStatus {
   ownerFunding: boolean
 }
 
+export interface PublicEscrowTask {
+  contractId: string
+  escrowTaskId: string
+  teamId: string
+  teamName: string
+  taskId: string
+  taskText: string
+  milestoneTitle: string
+  amountUsdc: string
+  tokenAddress: string
+  status: 'funded' | 'proof_submitted' | 'released' | 'refunded'
+  openBounty: boolean
+  workerAddress?: string
+  ownerAddress?: string
+  proofHash?: string
+  transactionHash: string
+  proofTransactionHash?: string
+  releaseTransactionHash?: string
+  refundTransactionHash?: string
+  claimDeadline?: number
+  updatedAt: number
+}
+
+export interface DeliveryEntry {
+  teamId: string
+  teamName: string
+  taskId: string
+  taskText: string
+  milestoneTitle: string
+  workerAddress: string
+  amountUsdc: string
+  tokenAddress: string
+  proofHash: string
+  proofTransactionHash: string
+  releaseTransactionHash: string
+  escrowTaskId: string
+  contractId: string
+  releasedAt: number
+}
+
+export interface PublicHistory {
+  kind: 'worker' | 'team'
+  id: string
+  deliveries: DeliveryEntry[]
+  count: number
+  totalUsdc: string
+}
+
+export interface RewardSuggestion {
+  taskId: string
+  taskText: string
+  milestoneTitle: string
+  suggestedUsdc: string
+  mode: 'assigned' | 'open_bounty'
+  reason: string
+}
+
 export interface EscrowTrustline {
   address: string
   token: string
@@ -568,6 +625,26 @@ export function prepareTeamReward(teamId: string, body: {
     timeoutMs: TIMEOUT_MS.team,
     auth: true,
   })
+}
+
+/** Ask the AI planner to suggest a reward and mode for every unfunded task. */
+export function suggestTeamRewards(teamId: string): Promise<{ suggestions: RewardSuggestion[] }> {
+  return request<{ suggestions: RewardSuggestion[] }>(`/team/${encodeURIComponent(teamId)}/rewards/suggest`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+    timeoutMs: TIMEOUT_MS.generate,
+    auth: true,
+  })
+}
+
+/** Public list of escrow tasks for the escrow status page. */
+export function getEscrowTasks(): Promise<{ tasks: PublicEscrowTask[] }> {
+  return request<{ tasks: PublicEscrowTask[] }>('/escrow/tasks')
+}
+
+/** Public builder or team delivery history built from released proof receipts. */
+export function getPublicHistory(scope: 'worker' | 'team', id: string): Promise<PublicHistory> {
+  return request<PublicHistory>(`/history/${scope}/${encodeURIComponent(id)}`)
 }
 
 export function deleteTeamWorkspace(teamId: string): Promise<{ deleted: true }> {
