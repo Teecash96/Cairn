@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { shortAddress } from '../lib/units'
 import { checkEscrowTrustline, type EscrowStatus } from '../lib/api'
+import TrustlineHelp from './TrustlineHelp.vue'
 
 const props = defineProps<{
   /** Nimiq address of the teammate who will receive the reward. Empty for an open bounty. */
@@ -14,6 +15,8 @@ const props = defineProps<{
   error?: string | null
   escrowStatus?: EscrowStatus | null
   stellarAddress?: string | null
+  initialTaskId?: string
+  initialAmount?: string
 }>()
 
 const emit = defineEmits<{
@@ -28,8 +31,8 @@ const emit = defineEmits<{
   close: []
 }>()
 
-const taskId = ref(props.tasks[0]?.id ?? '')
-const amount = ref('1')
+const taskId = ref(props.initialTaskId && props.tasks.some((task) => task.id === props.initialTaskId) ? props.initialTaskId : (props.tasks[0]?.id ?? ''))
+const amount = ref(props.initialAmount || '1')
 const workerAddress = ref('')
 const tokenAddress = ref('')
 const select = ref<HTMLSelectElement | null>(null)
@@ -46,6 +49,7 @@ const ownerFunds = computed(() => Boolean(props.escrowStatus?.ownerFunding && pr
 const insufficient = computed(() => !ownerFunds.value && amountValid.value && balanceUsdc.value !== null && Number(amount.value) > balanceUsdc.value)
 const lowBalance = computed(() => !ownerFunds.value && Boolean(props.escrowStatus?.low))
 const trustline = ref<'idle' | 'checking' | 'ok' | 'missing' | 'error'>('idle')
+const trustlineToken = computed(() => tokenAddress.value.trim() || undefined)
 let trustlineTimer: ReturnType<typeof setTimeout> | undefined
 let trustlineSeq = 0
 
@@ -115,6 +119,7 @@ onBeforeUnmount(resetTrustline)
         <span class="faint">The reward is paid to this Stellar wallet when you approve the proof or after the claim deadline. The wallet must hold a trustline for the reward asset (add testnet USDC in Freighter first).</span>
         <span v-if="trustline === 'checking'" class="faint" role="status">Checking this wallet’s trustline on Stellar…</span>
         <span v-else-if="trustline === 'missing'" class="reward-error" role="alert">This Stellar wallet has no trustline for the reward token yet. Ask the teammate to add the token trustline in Freighter before you fund. No funds were moved.</span>
+        <TrustlineHelp v-if="trustline === 'missing'" :token="trustlineToken" />
         <span v-else-if="trustline === 'error'" class="faint">Could not check the trustline now. Cairn checks it again before funding.</span>
       </label>
       <label class="field">

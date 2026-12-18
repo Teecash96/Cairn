@@ -37,6 +37,7 @@ const emit = defineEmits<{
   copy: [url: string]
   reward: [address: string]
   'reward-open': []
+  'reward-plan': []
   'connect-stellar': []
   delete: []
   'open-track': []
@@ -173,6 +174,16 @@ function confirmRemove(member: TeamMember): void {
         </button>
       </div>
 
+      <div v-if="role === 'owner'" class="team-reward-plan card">
+        <div>
+          <strong>AI reward planner</strong>
+          <p class="muted">Suggest a USDC reward and mode for every open task. You review and edit each amount before funding.</p>
+        </div>
+        <button type="button" class="btn btn--secondary btn--sm" :disabled="loading || !completedTasks.some((task) => !task.rewarded && (task.fundable || task.openBounty))" @click="emit('reward-plan')">
+          {{ completedTasks.some((task) => !task.rewarded && (task.fundable || task.openBounty)) ? 'Suggest rewards' : 'Add an open task first' }}
+        </button>
+      </div>
+
       <div v-if="role === 'owner'" class="team-stellar card">
         <div>
           <strong>Your Stellar wallet</strong>
@@ -229,10 +240,10 @@ function confirmRemove(member: TeamMember): void {
 .team-assign > div { min-width: 0; }
 .team-assign p { margin-top: var(--s1); font-size: var(--text-xs); line-height: var(--leading); }
 .team-assign .btn { flex: 0 0 auto; }
-.team-bounty, .team-stellar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
-.team-bounty > div, .team-stellar > div { min-width: 0; }
-.team-bounty p, .team-stellar p { margin-top: var(--s1); font-size: var(--text-xs); line-height: var(--leading); overflow-wrap: anywhere; }
-.team-bounty .btn, .team-stellar .btn { flex: 0 0 auto; }
+.team-bounty, .team-reward-plan, .team-stellar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.team-bounty > div, .team-reward-plan > div, .team-stellar > div { min-width: 0; }
+.team-bounty p, .team-reward-plan p, .team-stellar p { margin-top: var(--s1); font-size: var(--text-xs); line-height: var(--leading); overflow-wrap: anywhere; }
+.team-bounty .btn, .team-reward-plan .btn, .team-stellar .btn { flex: 0 0 auto; }
 .team-stellar__warn { color: var(--danger); }
 .team-stellar__balance { color: var(--text-muted); }
 .team-danger { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); }
@@ -241,6 +252,6 @@ function confirmRemove(member: TeamMember): void {
 @media (max-width: 28rem) {
   .member-row { align-items: flex-start; flex-direction: column; }
   .member-row__actions { align-self: stretch; justify-content: flex-end; }
-  .team-assign, .team-bounty, .team-stellar { align-items: stretch; flex-direction: column; }
+  .team-assign, .team-bounty, .team-reward-plan, .team-stellar { align-items: stretch; flex-direction: column; }
 }
 </style>

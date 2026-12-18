@@ -19,6 +19,7 @@ import Library from './components/Library.vue'
 import NewPlan from './components/NewPlan.vue'
 import RefineSheet from './components/RefineSheet.vue'
 import RewardSheet from './components/RewardSheet.vue'
+import RewardPlannerSheet from './components/RewardPlannerSheet.vue'
 import Toast from './components/Toast.vue'
 import Workspace from './components/Workspace.vue'
 import {
@@ -39,10 +40,11 @@ import {
   revokeSharedPlan,
   sharePlan,
   updateTeamMember,
+  suggestTeamRewards,
   updateTeamTask,
   updateTeamTracker,
 } from './lib/api'
-import type { EscrowStatus, RefineAction, TeamInboxTeam, TeamResult, TeamRole } from './lib/api'
+import type { EscrowStatus, RefineAction, RewardSuggestion, TeamInboxTeam, TeamResult, TeamRole } from './lib/api'
 import { copyText, shareLink } from './lib/clipboard'
 import {
   applyTeamBuild,
@@ -132,9 +134,14 @@ const teamSaveState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
 let pendingTeamBuild: Plan['build'] | null = null
 const rewardRecipient = ref<string | null>(null)
 const rewardBounty = ref(false)
+const rewardPrefill = ref<{ taskId: string; amount: string } | null>(null)
 const rewardBusy = ref(false)
 const rewardStatus = ref('')
 const rewardError = ref<string | null>(null)
+const rewardPlannerOpen = ref(false)
+const rewardPlanLoading = ref(false)
+const rewardPlanError = ref<string | null>(null)
+const rewardSuggestions = ref<RewardSuggestion[]>([])
 const stellarAddress = ref<string | null>(null)
 const escrowStatus = ref<EscrowStatus | null>(null)
 let teamSyncTimer: ReturnType<typeof setTimeout> | undefined
@@ -488,6 +495,11 @@ async function openTeamRoute(teamId: string): Promise<void> {
   await loadTeamLink(teamId)
 }
 
+async function claimFromInbox(teamId: string, taskId: string): Promise<void> {
+  if (teamResult.value?.teamId !== teamId) await openTeamRoute(teamId)
+  if (teamResult.value?.teamId === teamId) await teamTaskAction(taskId, 'claim')
+}
+
 function forgetRememberedTeam(teamId: string): void {
   const wallet = session.address.value
   if (!wallet) return
@@ -687,6 +699,7 @@ function openTeamReward(address: string): void {
   }
   rewardRecipient.value = address
   rewardBounty.value = false
+  rewardPrefill.value = null
   rewardError.value = null
   rewardStatus.value = ''
   void refreshEscrowStatus()
@@ -703,6 +716,7 @@ function openOpenBounty(): void {
   }
   rewardRecipient.value = ''
   rewardBounty.value = true
+  rewardPrefill.value = null
   rewardError.value = null
   rewardStatus.value = ''
   void refreshEscrowStatus()
@@ -712,8 +726,50 @@ function closeTeamReward(): void {
   if (rewardBusy.value) return
   rewardRecipient.value = null
   rewardBounty.value = false
+  rewardPrefill.value = null
   rewardError.value = null
   rewardStatus.value = ''
+}
+
+async function openRewardPlanner(): Promise<void> {
+  const teamId = activeOwnerTeamId()
+  if (!teamId || rewardPlanLoading.value) return
+  rewardPlannerOpen.value = true
+  rewardPlanLoading.value = true
+  rewardPlanError.value = null
+  rewardSuggestions.value = []
+  try {
+    if (!(await requireAuth())) throw new Error(session.lastError.value ?? 'Connect your wallet to plan rewards.')
+    const result = await suggestTeamRewards(teamId)
+    rewardSuggestions.value = result.suggestions
+  } catch (error) {
+    rewardPlanError.value = messageOf(error)
+  } finally {
+    rewardPlanLoading.value = false
+  }
+}
+
+function closeRewardPlanner(): void {
+  rewardPlannerOpen.value = false
+  rewardPlanError.value = null
+}
+
+function selectRewardSuggestion(suggestion: RewardSuggestion): void {
+  const plan = rewardPlan.value
+  const task = plan?.build.milestones.flatMap((milestone) => milestone.tasks).find((item) => item.id === suggestion.taskId)
+  if (!task || task.reward) {
+    notify('That task already has a reward or was removed.', 'info')
+    closeRewardPlanner()
+    return
+  }
+  const openBounty = suggestion.mode === 'open_bounty' || !task.assignee
+  rewardPlannerOpen.value = false
+  rewardRecipient.value = openBounty ? '' : (task.assignee ?? '')
+  rewardBounty.value = openBounty
+  rewardPrefill.value = { taskId: task.id, amount: suggestion.suggestedUsdc }
+  rewardError.value = null
+  rewardStatus.value = ''
+  void refreshEscrowStatus()
 }
 
 async function sendTeamReward(value: {
@@ -783,6 +839,7 @@ async function sendTeamReward(value: {
     await new Promise((resolve) => setTimeout(resolve, 900))
     rewardRecipient.value = null
     rewardBounty.value = false
+    rewardPrefill.value = null
   } catch (error) {
     if (error instanceof ApiError && error.code === 'conflict') {
       try { teamResult.value = await getTeam(teamId) } catch { /* keep the error visible */ }
@@ -1314,6 +1371,7 @@ function ownIt(): void {
       @team-copy="copyTeamInvite"
       @team-reward="openTeamReward"
       @team-reward-open="openOpenBounty"
+      @team-reward-plan="openRewardPlanner"
       @team-connect-stellar="connectStellar"
       @team-delete="deleteOwnerTeam"
       @team-task="teamTaskAction"
@@ -1336,6 +1394,7 @@ function ownIt(): void {
       :persistent="persistent"
       @open="open"
       @open-team="openTeamRoute"
+      @claim-inbox="claimFromInbox"
       @connect="connectIdentity"
       @refresh-inbox="loadWalletInbox"
       @forget-team="forgetRememberedTeam"
@@ -1397,16 +1456,29 @@ function ownIt(): void {
 
   <RewardSheet
     v-if="rewardPlan && rewardRecipient !== null"
+    :key="rewardPrefill ? `${rewardPrefill.taskId}:${rewardPrefill.amount}` : 'reward-sheet'"
     :recipient="rewardRecipient"
     :bounty="rewardBounty"
     :tasks="rewardTasks"
     :escrow-status="escrowStatus"
     :stellar-address="stellarAddress"
+    :initial-task-id="rewardPrefill?.taskId"
+    :initial-amount="rewardPrefill?.amount"
     :busy="rewardBusy"
     :status="rewardStatus"
     :error="rewardError"
     @send="sendTeamReward"
     @close="closeTeamReward"
+  />
+
+  <RewardPlannerSheet
+    v-if="rewardPlannerOpen"
+    :suggestions="rewardSuggestions"
+    :loading="rewardPlanLoading"
+    :error="rewardPlanError"
+    @select="selectRewardSuggestion"
+    @retry="openRewardPlanner"
+    @close="closeRewardPlanner"
   />
 
   <Toast :message="toast" :tone="toastTone" />

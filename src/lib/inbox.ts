@@ -43,12 +43,21 @@ export interface InboxActivityItem extends TeamActivity {
   label?: string
 }
 
+export interface InboxReminderItem extends InboxTaskItem {
+  kind: 'review_proof' | 'claim_deadline' | 'claim_ready'
+  deadline: number
+  claimable: boolean
+  teamId: string
+  taskId: string
+}
+
 export interface WalletInboxData {
   myWork: InboxTaskItem[]
   approvals: InboxTaskItem[]
   rewardsToSend: InboxRewardItem[]
   rewardsReceived: InboxRewardItem[]
   blocked: InboxBlockedItem[]
+  reminders: InboxReminderItem[]
   activity: InboxActivityItem[]
 }
 
@@ -59,8 +68,14 @@ export function emptyWalletInbox(): WalletInboxData {
     rewardsToSend: [],
     rewardsReceived: [],
     blocked: [],
+    reminders: [],
     activity: [],
   }
+}
+
+function deadlineLabel(deadline: number): string {
+  const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(deadline * 1000)
+  return date
 }
 
 function walletKey(value: string | null | undefined): string {
@@ -93,12 +108,14 @@ export function buildWalletInbox(
   teams: TeamInboxTeam[],
   wallet: string | null,
   today = todayIso(),
+  nowSeconds = Math.floor(Date.now() / 1000),
 ): WalletInboxData {
   const inbox = emptyWalletInbox()
   const address = walletKey(wallet)
   if (!address) return inbox
 
   const ownerTeamPlanIds = new Set(teams.filter((team) => team.role === 'owner').map((team) => team.planId))
+  const soonSeconds = nowSeconds + 3 * 24 * 60 * 60
 
   for (const plan of plans) {
     const next = recommendedTask(plan.build)
@@ -167,6 +184,47 @@ export function buildWalletInbox(
           inbox.approvals.push({ ...common, label: 'Review completion proof' })
         }
 
+        // Escrow reminders: owners get a nudge before the claim deadline, and
+        // the assigned editor gets a one-click claim once the deadline passes.
+        const deadline = task.reward?.status === 'proof_submitted' ? task.reward.claimDeadline : undefined
+        if (deadline) {
+          if (team.role === 'owner') {
+            inbox.reminders.push({
+              ...common,
+              kind: 'review_proof',
+              deadline,
+              claimable: false,
+              teamId: team.teamId,
+              taskId: task.id,
+              label: nowSeconds >= deadline
+                ? `Claim deadline passed (${deadlineLabel(deadline)}) · approve or the editor can claim`
+                : `Review proof before ${deadlineLabel(deadline)}`,
+            })
+          } else if (walletKey(task.assignee) === address) {
+            if (nowSeconds >= deadline) {
+              inbox.reminders.push({
+                ...common,
+                kind: 'claim_ready',
+                deadline,
+                claimable: true,
+                teamId: team.teamId,
+                taskId: task.id,
+                label: 'Claim deadline passed · claim your reward now',
+              })
+            } else if (deadline <= soonSeconds) {
+              inbox.reminders.push({
+                ...common,
+                kind: 'claim_deadline',
+                deadline,
+                claimable: false,
+                teamId: team.teamId,
+                taskId: task.id,
+                label: `Claim deadline soon · ${deadlineLabel(deadline)}`,
+              })
+            }
+          }
+        }
+
         if (team.role === 'editor' && task.reward?.openBounty && task.reward.status === 'funded' && !task.assignee && task.status !== 'done') {
           inbox.myWork.push({ ...common, label: 'Open bounty · claim it' })
         }
@@ -227,6 +285,10 @@ export function buildWalletInbox(
   sortTasks(inbox.rewardsToSend, today)
   inbox.rewardsReceived.sort((a, b) => (b.rewardedAt ?? 0) - (a.rewardedAt ?? 0))
   inbox.blocked.sort((a, b) => a.routeName.localeCompare(b.routeName))
+  inbox.reminders.sort((a, b) => {
+    if (a.claimable !== b.claimable) return Number(b.claimable) - Number(a.claimable)
+    return a.deadline - b.deadline || a.routeName.localeCompare(b.routeName)
+  })
   inbox.activity.sort((a, b) => b.createdAt - a.createdAt)
   inbox.activity = inbox.activity.slice(0, 12)
   return inbox
