@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import CairnMark from './CairnMark.vue'
 import { ApiError, getPublicHistory, type PublicHistory } from '../lib/api'
+import { copyText } from '../lib/clipboard'
 
 const workerMatch = /^\/builder\/([GC][A-Z2-7]{55})$/i.exec(window.location.pathname)
 const teamMatch = /^\/team-history\/([a-z2-9]{16,32})$/i.exec(window.location.pathname)
@@ -11,11 +12,30 @@ const id = workerMatch?.[1] ?? teamMatch?.[1] ?? ''
 const history = ref<PublicHistory | null>(null)
 const loading = ref(true)
 const error = ref('')
+const copyMessage = ref('')
+let copyTimer: ReturnType<typeof setTimeout> | undefined
 
 const title = computed(() => scope === 'worker' ? 'Builder delivery history' : 'Team delivery history')
 const lede = computed(() => scope === 'worker'
   ? 'Released escrow tasks for this Stellar wallet. Each row links to the public proof receipt and its Stellar transaction.'
   : 'Released escrow tasks for this team. Each row links to the public proof receipt and its Stellar transaction.')
+const siteOrigin = window.location.origin
+const builderId = id.toUpperCase()
+const badgeUrl = `${siteOrigin}/badge/builder/${builderId}.svg`
+const builderUrl = `${siteOrigin}/builder/${builderId}`
+const badgeLabel = computed(() => {
+  const current = history.value
+  if (!current || current.count === 0) return 'Cairn verified deliveries'
+  return `Cairn verified deliveries: ${current.count} · ${current.totalUsdc} USDC`
+})
+const markdownSnippet = computed(() => `[![${badgeLabel.value}](${badgeUrl})](${builderUrl})`)
+
+async function copySnippet(): Promise<void> {
+  const ok = await copyText(markdownSnippet.value)
+  copyMessage.value = ok ? 'Copied.' : 'Could not copy. Select the snippet and copy it.'
+  if (copyTimer) clearTimeout(copyTimer)
+  copyTimer = setTimeout(() => { copyMessage.value = '' }, 3000)
+}
 
 function dateLabel(timestamp: number): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(timestamp)
@@ -38,6 +58,9 @@ async function load(): Promise<void> {
 }
 
 onMounted(load)
+onBeforeUnmount(() => {
+  if (copyTimer) clearTimeout(copyTimer)
+})
 </script>
 
 <template>
@@ -69,6 +92,22 @@ onMounted(load)
         <div><strong>{{ history.count }}</strong><span>Released {{ history.count === 1 ? 'task' : 'tasks' }}</span></div>
         <div><strong>{{ history.totalUsdc }}</strong><span>Total USDC paid</span></div>
       </div>
+
+      <section v-if="scope === 'worker'" class="embed-card" aria-labelledby="embed-heading">
+        <div class="embed-card__head">
+          <div>
+            <p class="eyebrow">EMBED THIS BADGE</p>
+            <h2 id="embed-heading">Show your verified deliveries</h2>
+            <p class="embed-note">Add this Markdown to a README or profile. The badge updates when a new reward is released.</p>
+          </div>
+          <img class="embed-badge" :src="badgeUrl" :alt="badgeLabel" />
+        </div>
+        <div class="embed-snippet">
+          <code>{{ markdownSnippet }}</code>
+          <button type="button" class="btn btn--secondary btn--sm" @click="copySnippet">Copy Markdown</button>
+        </div>
+        <p v-if="copyMessage" class="embed-status" role="status">{{ copyMessage }}</p>
+      </section>
 
       <ol v-if="history.deliveries.length" class="delivery-list">
         <li v-for="item in history.deliveries" :key="`${item.teamId}:${item.taskId}`" class="delivery">
@@ -110,6 +149,14 @@ h1 { margin-top: var(--s3); font-family: var(--font-display); font-size: clamp(2
 .history-totals div { display: grid; gap: var(--s1); padding: var(--s4); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-sunken); }
 .history-totals strong { font-family: var(--font-display); font-size: var(--text-2xl); }
 .history-totals span { color: var(--text-muted); font-size: var(--text-xs); }
+.embed-card { margin-bottom: var(--s4); padding: var(--s4); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.embed-card__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
+.embed-card h2 { margin-top: var(--s1); font-size: var(--text-lg); }
+.embed-note { max-width: 520px; margin-top: var(--s2); color: var(--text-muted); font-size: var(--text-sm); line-height: var(--leading); }
+.embed-badge { display: block; width: auto; max-width: 100%; height: 20px; margin-top: var(--s2); }
+.embed-snippet { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin-top: var(--s3); }
+.embed-snippet code { flex: 1 1 16rem; min-width: 0; padding: var(--s2) var(--s3); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-sunken); color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-xs); line-height: var(--leading); white-space: pre-wrap; overflow-wrap: anywhere; }
+.embed-status { margin-top: var(--s2); color: var(--text-muted); font-size: var(--text-xs); }
 .delivery-list { display: grid; gap: var(--s3); margin: 0; padding: 0; list-style: none; }
 .delivery, .state-card { min-width: 0; padding: var(--s4); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
 .delivery__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); }

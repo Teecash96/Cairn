@@ -314,7 +314,7 @@ The deployed Worker serves a small information layer beside the mini app:
 2. `/faq` answers product, timing, free access, sharing, and privacy questions.
 3. `/privacy` explains data handling in plain language.
 4. `/escrow` lists every indexed escrow task with its status, funding or release transaction, and proof receipt links.
-5. `/builder/<stellarAddress>` and `/team-history/<teamId>` show public delivery history built from released proof receipts.
+5. `/builder/<stellarAddress>` and `/team-history/<teamId>` show public delivery history built from released proof receipts. A builder page also offers an SVG badge at `/badge/builder/<stellarAddress>.svg` and a ready Markdown snippet to embed it.
 6. `/thank-you` is a simple completion page for links and demos.
 7. Unknown routes show a branded 404 page.
 

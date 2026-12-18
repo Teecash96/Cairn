@@ -28,6 +28,7 @@ import {
   submitSignedEscrowAction,
   submitSignedEscrowFunding,
 } from './escrow'
+import { renderBuilderBadge } from './badge'
 import { readDeliveryHistory, readEscrowEntries, syncPublicIndex } from './public-index'
 import { suggestRewardsWithGemini } from './rewards'
 import { clampPlan, isInvalid, readPlanInput } from './shape'
@@ -134,6 +135,23 @@ async function handlePublicHistory(
   }
   const history = await readDeliveryHistory(env, scope, id)
   return json(history, 200, { ...cors, 'cache-control': 'public, max-age=30' })
+}
+
+async function handleBuilderBadge(env: Env, address: string): Promise<Response> {
+  if (!isValidStellarAddress(address)) {
+    return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } })
+  }
+  const history = await readDeliveryHistory(env, 'worker', address)
+  return new Response(renderBuilderBadge(history), {
+    status: 200,
+    headers: {
+      'content-type': 'image/svg+xml; charset=utf-8',
+      'cache-control': 'public, max-age=60',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      'cross-origin-resource-policy': 'cross-origin',
+    },
+  })
 }
 
 async function handleProofReceipt(
@@ -987,6 +1005,8 @@ async function route(env: Env, request: Request): Promise<Response> {
   if (url.pathname.startsWith('/api/history/') && request.method === 'GET') {
     return fail('invalid_request', 'Enter a valid Stellar address or team ID.', 400, cors)
   }
+  const badgeMatch = /^\/badge\/builder\/(G[A-Z2-7]{55})\.svg$/i.exec(url.pathname)
+  if (badgeMatch?.[1] && request.method === 'GET') return handleBuilderBadge(env, badgeMatch[1].toUpperCase())
   const proofMatch = /^\/api\/proof\/([a-z2-9]{16,32})\/([A-Za-z0-9][A-Za-z0-9_-]{0,95})$/i.exec(url.pathname)
   if (proofMatch?.[1] && proofMatch[2] && request.method === 'GET') return handleProofReceipt(env, request, proofMatch[1], proofMatch[2], cors)
   if (url.pathname === '/api/auth/challenge' && request.method === 'GET') return handleAuthChallenge(env, request, url, cors)
