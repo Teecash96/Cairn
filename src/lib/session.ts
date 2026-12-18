@@ -131,10 +131,10 @@ export function useSession() {
       } catch (error) {
         lastError.value =
           error instanceof ProviderError && error.isDenied
-            ? 'Choose a Nimiq wallet to continue.'
+            ? 'Choose a wallet to continue.'
             : error instanceof Error
               ? error.message
-              : 'Could not reach Nimiq Hub.'
+              : 'Could not reach your wallet.'
         return null
       } finally {
         connecting.value = false
@@ -149,7 +149,7 @@ export function useSession() {
     } catch (error) {
       lastError.value =
         error instanceof ProviderError && error.isDenied
-          ? 'Connect your Nimiq wallet to continue.'
+          ? 'Connect your wallet to continue.'
           : error instanceof Error
             ? error.message
             : 'Could not reach your wallet.'

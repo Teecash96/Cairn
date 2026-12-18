@@ -51,7 +51,7 @@
 
         <section class="card">
           <h2>What stays on your device</h2>
-          <p>Your saved plans, daily check-ins, build journal, validation experiments, release drafts, and private Track data are stored in your browser's local storage. Cairn does not require an email account, password, or contact list. A protected team workspace is optional and uses a short lived signed Nimiq wallet session.</p>
+          <p>Your saved plans, daily check-ins, build journal, validation experiments, release drafts, and private Track data are stored in your browser's local storage. Cairn does not require an email account, password, or contact list. A protected team workspace is optional and uses a short lived signed wallet session.</p>
         </section>
 
         <section class="card">
@@ -61,8 +61,8 @@
 
         <section class="card">
           <h2>Wallet information</h2>
-          <p>Cairn receives the connected Nimiq wallet address to verify your identity and protect team access. Your wallet signs a short lived login challenge. Cairn does not receive or store your private key.</p>
-          <p>For a task reward, the owner enters the teammate's Stellar address and a USDC amount. The Worker uses one Stellar service account to hold the USDC in an escrow contract on Stellar testnet. To create the task, record a proof, or approve the payout, the Worker sends the Stellar worker address, the reward amount, and the SHA-256 hash of the completion note to the Stellar testnet RPC. The completion note itself stays off-chain. The Worker can release the escrowed USDC only to the recorded teammate address, or return it to the service account before a proof is recorded. For older legacy NIM reward records, the Worker asks the configured Nimiq RPC service for public transaction data. Cairn does not hold a teammate's private key and does not control the teammate's Stellar account.</p>
+          <p>Cairn receives the connected wallet address to verify your identity and protect team access. Your wallet signs a short lived login challenge. Cairn does not receive or store your private key.</p>
+          <p>For a task reward, the owner enters the teammate's Stellar address and a USDC amount. The Worker uses one Stellar service account to hold the USDC in an escrow contract on Stellar testnet. To create the task, record a proof, or approve the payout, the Worker sends the Stellar worker address, the reward amount, and the SHA-256 hash of the completion note to the Stellar testnet RPC. The completion note itself stays off-chain. The Worker can release the escrowed USDC only to the recorded teammate address, or return it to the service account before a proof is recorded. For older legacy reward records, the Worker asks the configured blockchain lookup service for public transaction data. Cairn does not hold a teammate's private key and does not control the teammate's Stellar account.</p>
         </section>
 
         <section class="card">
@@ -77,7 +77,7 @@
 
         <section class="card">
           <h2>Protected team workspaces</h2>
-          <p>The owner can create an optional protected workspace for Track and add named Nimiq wallet addresses as Viewers or Editors. Members must sign in with the wallet that the owner added. The Worker checks the wallet session and role on every request. The team snapshot includes milestone and task text, progress, labels, dates, the owner's milestone blocker flag, and recorded reward proofs. It excludes the PRD, user flow, Build summary, private notes, priorities, and dependency details. The owner can delete the workspace. Team records otherwise remain available for up to one year.</p>
+          <p>The owner can create an optional protected workspace for Track and add named wallet addresses as Viewers or Editors. Members must sign in with the wallet that the owner added. The Worker checks the wallet session and role on every request. The team snapshot includes milestone and task text, progress, labels, dates, the owner's milestone blocker flag, and recorded reward proofs. It excludes the PRD, user flow, Build summary, private notes, priorities, and dependency details. The owner can delete the workspace. Team records otherwise remain available for up to one year.</p>
         </section>
 
         <section class="card">

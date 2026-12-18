@@ -53,7 +53,7 @@ onMounted(load)
     <section class="usage-hero">
       <p class="eyebrow">PUBLIC USAGE EVIDENCE</p>
       <h1>Real work, counted without tracking people.</h1>
-      <p class="usage-lede">Every person below proved control of a Nimiq wallet. Cairn counts successful product actions, then publishes aggregates only.</p>
+      <p class="usage-lede">Every person below proved control of a wallet. Cairn counts successful product actions, then publishes aggregates only.</p>
       <div class="proof-note">
         <span class="proof-dot" aria-hidden="true"></span>
         No cookies, raw wallet addresses, IP history, plan text, or task content.
@@ -106,7 +106,7 @@ onMounted(load)
           <article><strong>{{ summary.teamParticipants }}</strong><span>Team participants</span></article>
           <article><strong>{{ summary.teamActions }}</strong><span>Team actions</span></article>
           <article><strong>{{ summary.sharesCreated }}</strong><span>Shares created</span></article>
-          <article><strong>{{ summary.rewardsConfirmed }}</strong><span>Rewards confirmed (legacy NIM)</span></article>
+          <article><strong>{{ summary.rewardsConfirmed }}</strong><span>Legacy rewards confirmed</span></article>
         </div>
       </section>
 
@@ -130,11 +130,11 @@ onMounted(load)
 
       <section class="reward-card" aria-labelledby="reward-heading">
         <div>
-          <p class="eyebrow">LEGACY NIM REWARDS · ORIGINAL BUILD</p>
-          <h2 id="reward-heading">Direct NIM rewards for approved work</h2>
-          <p>These counts come from the original Nimiq build, where the owner sent NIM wallet to wallet and Cairn verified the public transaction. Existing NIM records remain visible for compatibility.</p>
+          <p class="eyebrow">LEGACY REWARDS · EARLIER BUILD</p>
+          <h2 id="reward-heading">Legacy rewards for approved work</h2>
+          <p>These counts come from an earlier build. Owners sent rewards wallet to wallet, and Cairn checked the public transaction. Existing records stay visible.</p>
         </div>
-        <div class="reward-total"><strong>{{ nimRewarded }}</strong><span>NIM rewarded (legacy)</span></div>
+        <div class="reward-total"><strong>{{ nimRewarded }}</strong><span>Legacy rewards sent</span></div>
       </section>
 
       <section v-if="summary.sources.length" class="evidence-section" aria-labelledby="sources-heading">

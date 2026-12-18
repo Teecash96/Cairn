@@ -223,7 +223,7 @@ function commitRename(id: string): void {
         <p class="faint">
           {{ walletConnected
             ? 'Teams added to this signed wallet appear here automatically.'
-            : 'Connect your Nimiq wallet on Map, then open a protected team invitation.' }}
+            : 'Connect your wallet on Map, then open a protected team invitation.' }}
         </p>
       </div>
 

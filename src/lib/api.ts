@@ -316,7 +316,7 @@ async function request<T>(
 ): Promise<T> {
   const { timeoutMs = TIMEOUT_MS.default, auth = false, ...options } = init
 
-  if (auth && !authToken) throw new ApiError('auth_required', 'Sign in with your Nimiq wallet first.', 401)
+  if (auth && !authToken) throw new ApiError('auth_required', 'Sign in with your wallet first.', 401)
 
   // AbortSignal.timeout is not in every WebView; fall back to a manual controller.
   const controller = new AbortController()
