@@ -313,10 +313,7 @@ export function useSession() {
     try {
       lastError.value = null
       const challenge = await getStellarAuthChallenge(signer)
-      console.debug('[Cairn Stellar debug] challenge message:', challenge.message)
       const signed = await signStellarMessage(challenge.message, { address: signer })
-      console.debug('[Cairn Stellar debug] Freighter signer:', signed.signerAddress)
-      console.debug('[Cairn Stellar debug] Freighter signature:', signed.signedMessage)
       if (compact(signed.signerAddress) !== compact(signer)) {
         throw new Error('The wallet returned a different address. Choose the funded account again.')
       }
