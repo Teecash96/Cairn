@@ -8,6 +8,7 @@
 - Block task return and resubmit after an escrow proof is recorded on Stellar, so the receipt always matches the final work.
 - Add a clear mobile fallback in the Team panel: Freighter needs a desktop browser, and Cairn's service signer handles funding, approvals, and refunds on a phone.
 - Run the escrow contract tests and release WASM build in CI, publish the WASM hash, and document how to compare a deployed contract with the source.
+- Add a testnet-only Get test funds button in the Team panel that adds XLM with Friendbot and sends 10 test USDC after the wallet adds the USDC trustline, with trustline steps and copy buttons in the same card.
 - Add an AI reward planner that suggests rewards and assigned or open-bounty mode for unfunded tasks.
 - Add wallet inbox escrow reminders and a one-click claim-after-deadline action.
 - Add trustline setup help and pre-claim trustline warnings.

@@ -835,3 +835,96 @@ export async function submitSignedEscrowFunding(
     throw new EscrowError('Could not submit the signed Stellar funding transaction.')
   }
 }
+
+const TEST_FUNDS_STROOPS = 100_000_000n
+const TEST_FUNDS_USDC = '10'
+
+export interface TestFundsResult {
+  address: string
+  network: 'testnet'
+  xlmFunded: boolean
+  trustline: boolean
+  usdcSent: boolean
+  amountUsdc: string
+  transactionHash?: string
+  message: string
+}
+
+/**
+ * On Stellar testnet, add free XLM with Friendbot when the account is missing,
+ * then send a small test USDC amount when the wallet already has a trustline.
+ * Mainnet is refused so this helper can never send real funds.
+ */
+export async function getTestFunds(env: Env, addressValue: string): Promise<TestFundsResult> {
+  const address = typeof addressValue === 'string' ? addressValue.trim() : ''
+  if (!isValidStellarAddress(address) || !address.startsWith('G')) {
+    throw new EscrowError('Enter a valid Stellar address.', 400)
+  }
+  const config = configOf(env)
+  if (config.networkPassphrase !== Networks.TESTNET) {
+    throw new EscrowError('Test funds are only available on Stellar testnet.', 403)
+  }
+  const server = new rpc.Server(config.rpcUrl)
+  let xlmFunded = false
+  let exists = true
+  try {
+    await server.getAccount(address)
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    if (/not found|does not exist|404/i.test(detail)) exists = false
+    else throw new EscrowError('Could not reach the Stellar network. Try again shortly.', 502)
+  }
+  if (!exists) {
+    try {
+      const response = await fetch(`https://friendbot.stellar.org?addr=${encodeURIComponent(address)}`)
+      if (!response.ok) throw new Error('Friendbot failed')
+    } catch {
+      throw new EscrowError('Could not get testnet XLM from Friendbot. Try again shortly.', 502)
+    }
+    xlmFunded = true
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      try {
+        await server.getAccount(address)
+        break
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 1_000))
+      }
+    }
+  }
+  const trustline = await checkEscrowTrustline(env, { address })
+  if (!trustline.trusted) {
+    return {
+      address,
+      network: 'testnet',
+      xlmFunded,
+      trustline: false,
+      usdcSent: false,
+      amountUsdc: TEST_FUNDS_USDC,
+      message: xlmFunded
+        ? 'Testnet XLM added. Add the test USDC trustline in Freighter, then click Get test funds again.'
+        : 'Add the test USDC trustline in Freighter, then click Get test funds again.',
+    }
+  }
+  try {
+    const token = await defaultTokenAddress(env)
+    const operator = config.keypair.publicKey()
+    const sent = await invoke(env, 'transfer', [
+      Address.fromString(operator).toScVal(),
+      Address.fromString(address).toScVal(),
+      nativeToScVal(TEST_FUNDS_STROOPS, { type: 'i128' }),
+    ], token)
+    return {
+      address,
+      network: 'testnet',
+      xlmFunded,
+      trustline: true,
+      usdcSent: true,
+      amountUsdc: TEST_FUNDS_USDC,
+      transactionHash: sent.hash,
+      message: `Sent ${TEST_FUNDS_USDC} test USDC to your Stellar wallet.`,
+    }
+  } catch (error) {
+    if (error instanceof EscrowError) throw error
+    throw new EscrowError('Could not send test USDC. Check the operator balance and try again.', 502)
+  }
+}

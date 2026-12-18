@@ -15,6 +15,7 @@ import {
   claimEscrowTask,
   createEscrowTask,
   escrowConfigured,
+  getTestFunds,
   EscrowError,
   isValidStellarAddress,
   parseUsdc,
@@ -119,6 +120,30 @@ async function handleEscrowTrustline(env: Env, request: Request, url: URL, cors:
 async function handleEscrowTasks(env: Env, cors: Record<string, string>): Promise<Response> {
   const tasks = await readEscrowEntries(env)
   return json({ tasks }, 200, { ...cors, 'cache-control': 'public, max-age=30' })
+}
+
+async function handleEscrowTestFunds(env: Env, request: Request, cors: Record<string, string>): Promise<Response> {
+  const session = await requireSession(env, request)
+  if (!session) return authRequired(cors)
+  const raw = bodyRecord(await readJson(request, 4 * 1024))
+  const address = raw && typeof raw.address === 'string' ? raw.address.trim() : ''
+  if (!raw || !isValidStellarAddress(address) || !address.startsWith('G')) {
+    return fail('invalid_request', 'Enter a valid Stellar address.', 400, cors)
+  }
+  if (await tooFastByKey(env, session.address, 'escrow-test-funds', 30)) {
+    return fail('rate_limited', 'Please wait before asking for test funds again.', 429, cors)
+  }
+  const key = `escrow:test-funds:${address}`
+  if (await env.CAIRN.get(key)) {
+    return fail('rate_limited', 'This wallet already got test funds in the last 24 hours.', 429, cors)
+  }
+  try {
+    const result = await getTestFunds(env, address)
+    if (result.usdcSent) await env.CAIRN.put(key, String(Date.now()), { expirationTtl: 86_400 })
+    return json(result, 200, { ...cors, 'cache-control': 'no-store' })
+  } catch (error) {
+    return escrowFailure(error, cors)
+  }
 }
 
 async function handlePublicHistory(
@@ -997,6 +1022,7 @@ async function route(env: Env, request: Request): Promise<Response> {
   if (url.pathname === '/api/usage' && request.method === 'GET') return handleUsage(env, cors)
   if (url.pathname === '/api/escrow/status' && request.method === 'GET') return handleEscrowStatus(env, request, cors)
   if (url.pathname === '/api/escrow/trustline' && request.method === 'GET') return handleEscrowTrustline(env, request, url, cors)
+  if (url.pathname === '/api/escrow/test-funds' && request.method === 'POST') return handleEscrowTestFunds(env, request, cors)
   if (url.pathname === '/api/escrow/tasks' && request.method === 'GET') return handleEscrowTasks(env, cors)
   const workerHistoryMatch = /^\/api\/history\/worker\/([GC][A-Z2-7]{55})$/i.exec(url.pathname)
   if (workerHistoryMatch?.[1] && request.method === 'GET') return handlePublicHistory(env, 'worker', workerHistoryMatch[1], cors)

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { shortAddress } from '../lib/units'
+import { getTestFunds } from '../lib/api'
+import TrustlineHelp from './TrustlineHelp.vue'
 import type { EscrowStatus, TeamMember, TeamRole } from '../lib/api'
 
 const {
@@ -55,6 +57,26 @@ const compactDevice = ref(false)
 onMounted(() => {
   compactDevice.value = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 640
 })
+const testFundsBusy = ref(false)
+const testFundsMessage = ref('')
+const testFundsError = ref('')
+
+async function requestTestFunds(): Promise<void> {
+  if (!stellarAddress || testFundsBusy.value) return
+  testFundsBusy.value = true
+  testFundsMessage.value = ''
+  testFundsError.value = ''
+  try {
+    const result = await getTestFunds(stellarAddress)
+    testFundsMessage.value = result.usdcSent && result.transactionHash
+      ? `${result.message} Transaction: ${result.transactionHash.slice(0, 10)}…`
+      : result.message
+  } catch (error) {
+    testFundsError.value = error instanceof Error ? error.message : 'Could not get test funds. Try again shortly.'
+  } finally {
+    testFundsBusy.value = false
+  }
+}
 
 function add(): void {
   const value = address.value.trim()
@@ -202,10 +224,20 @@ function confirmRemove(member: TeamMember): void {
             Testnet escrow balance is {{ escrowStatus.balanceUsdc }} USDC (below {{ escrowStatus.minBalanceUsdc }} USDC). Top up the operator account before funding.
           </p>
           <p v-else-if="escrowStatus" class="team-stellar__balance">Testnet escrow balance: {{ escrowStatus.balanceUsdc }} USDC</p>
+          <p v-if="testFundsMessage" class="team-stellar__status" role="status">{{ testFundsMessage }}</p>
+          <p v-if="testFundsError" class="team-stellar__warn" role="alert">{{ testFundsError }}</p>
         </div>
-        <button v-if="!stellarAddress && !compactDevice" type="button" class="btn btn--secondary btn--sm" :disabled="loading" @click="emit('connect-stellar')">Connect Freighter</button>
-        <span v-else-if="!stellarAddress" class="badge">Service signer</span>
-        <span v-else class="badge badge--accent">Connected</span>
+        <div class="team-stellar__actions">
+          <button v-if="stellarAddress" type="button" class="btn btn--secondary btn--sm" :disabled="testFundsBusy || loading" @click="requestTestFunds">
+            {{ testFundsBusy ? 'Getting test funds…' : 'Get test funds' }}
+          </button>
+          <button v-if="!stellarAddress && !compactDevice" type="button" class="btn btn--secondary btn--sm" :disabled="loading" @click="emit('connect-stellar')">Connect Freighter</button>
+          <span v-else-if="!stellarAddress" class="badge">Service signer</span>
+          <span v-else class="badge badge--accent">Connected</span>
+        </div>
+        <div v-if="stellarAddress" class="team-stellar__help">
+          <TrustlineHelp />
+        </div>
       </div>
 
       <section v-if="role === 'owner'" class="team-danger card">
@@ -249,7 +281,11 @@ function confirmRemove(member: TeamMember): void {
 .team-assign p { margin-top: var(--s1); font-size: var(--text-xs); line-height: var(--leading); }
 .team-assign .btn { flex: 0 0 auto; }
 .team-bounty, .team-reward-plan, .team-stellar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.team-stellar { flex-wrap: wrap; }
 .team-bounty > div, .team-reward-plan > div, .team-stellar > div { min-width: 0; }
+.team-stellar__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); flex: 0 0 auto; }
+.team-stellar__help { flex-basis: 100%; }
+.team-stellar__status { color: var(--success); }
 .team-bounty p, .team-reward-plan p, .team-stellar p { margin-top: var(--s1); font-size: var(--text-xs); line-height: var(--leading); overflow-wrap: anywhere; }
 .team-bounty .btn, .team-reward-plan .btn, .team-stellar .btn { flex: 0 0 auto; }
 .team-stellar__warn { color: var(--danger); }
