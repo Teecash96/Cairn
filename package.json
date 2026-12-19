@@ -21,7 +21,9 @@
     "@nimiq/mini-app-sdk": "^0.1.0",
     "@noble/ed25519": "^3.2.0",
     "@noble/hashes": "^2.4.0",
+    "@reown/appkit": "^2.0.0",
     "@stellar/stellar-sdk": "^17.5.0",
+    "@walletconnect/universal-provider": "^2.26.2",
     "vue": "^3.5.41"
   },
   "devDependencies": {
@@ -38,6 +40,14 @@
   },
   "engines": {
     "node": ">=24 <25"
+  },
+  "overrides": {
+    "@x402/core": "2.34.0",
+    "@x402/evm": "2.34.0",
+    "@x402/extensions": "2.34.0",
+    "@x402/svm": "2.34.0",
+    "semver": "7.8.6",
+    "zod": "4.6.7"
   },
   "packageManager": "npm@11.9.0",
   "description": "Turn an app idea into an execution workspace indie builders and small product teams can use through release."

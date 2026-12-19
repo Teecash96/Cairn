@@ -2,10 +2,10 @@ export { CreditLedger } from './credit-ledger'
 export { TeamCoordinator } from './team'
 export { UsageLedger } from './usage'
 import { budgetLeft, chargeBudget, tooFast, tooFastByKey } from './limits'
-import { createChallenge, requireSession, verifyChallenge, type AuthSession } from './auth'
+import { createChallenge, createStellarChallenge, requireSession, verifyChallenge, verifyStellarChallenge, type AuthSession } from './auth'
 import { quote, readConfig } from './config'
 import { CreditLedgerUnavailable, redeemCredits, readCredits, stateOf } from './credits'
-import { fail, corsHeaders, isLocalHost, json, normalizeAddress, readJson, securityHeaders } from './http'
+import { fail, corsHeaders, isLocalHost, json, normalizeAddress, normalizeStellarAddress, normalizeWalletAddress, readJson, securityHeaders } from './http'
 import { generateWithGemini, refineWithGemini } from './generate'
 import { inspectPayment, type PaymentInspection } from './payments'
 import {
@@ -62,7 +62,7 @@ function refineAction(value: unknown): RefineAction | null {
 
 function authenticatedAddress(raw: Record<string, unknown>, session: AuthSession): string | null {
   if (raw.address === undefined) return session.address
-  const supplied = addressFrom(raw.address)
+  const supplied = addressFrom(raw.address) ?? normalizeStellarAddress(raw.address)
   return supplied === session.address ? session.address : null
 }
 
@@ -301,6 +301,25 @@ async function handleAuthVerify(env: Env, request: Request, cors: Record<string,
   const body = bodyRecord(raw)
   if (!body) return fail('invalid_request', 'The sign in request is invalid.', 400, cors)
   const result = await verifyChallenge(env, request, body)
+  if (!result) return authRequired(cors)
+  await recordUsage(env, result.address, 'wallet_verified', { source: body.source })
+  return json(result, 200, cors)
+}
+
+async function handleStellarAuthChallenge(env: Env, request: Request, url: URL, cors: Record<string, string>): Promise<Response> {
+  const rawAddress = url.searchParams.get('address')
+  const address = rawAddress ? normalizeStellarAddress(rawAddress) : null
+  if (!address) return fail('invalid_request', 'Connect a valid Stellar wallet.', 400, cors)
+  const challenge = await createStellarChallenge(env, request, address)
+  if (!challenge) return fail('rate_limited', 'Please wait before requesting another sign in challenge.', 429, cors)
+  return json(challenge, 200, cors)
+}
+
+async function handleStellarAuthVerify(env: Env, request: Request, cors: Record<string, string>): Promise<Response> {
+  const raw = await readJson(request, 8 * 1024)
+  const body = bodyRecord(raw)
+  if (!body) return fail('invalid_request', 'The sign in request is invalid.', 400, cors)
+  const result = await verifyStellarChallenge(env, request, body)
   if (!result) return authRequired(cors)
   await recordUsage(env, result.address, 'wallet_verified', { source: body.source })
   return json(result, 200, cors)
@@ -751,7 +770,7 @@ async function handleTeamRewardPrepare(env: Env, request: Request, teamId: strin
   const session = await requireSession(env, request)
   if (!session) return authRequired(cors)
   const bounty = raw.bounty === true
-  const recipient = normalizeAddress(raw.recipient)
+  const recipient = normalizeWalletAddress(raw.recipient)
   const workerAddress = typeof raw.workerAddress === 'string' ? raw.workerAddress.trim() : ''
   const ownerStellar = typeof raw.ownerAddress === 'string' ? raw.ownerAddress.trim() : ''
   const tokenAddress = typeof raw.tokenAddress === 'string' ? raw.tokenAddress.trim() : ''
@@ -855,7 +874,7 @@ async function handleTeamReward(env: Env, request: Request, teamId: string, cors
   const session = await requireSession(env, request)
   if (!session) return authRequired(cors)
   const bounty = raw.bounty === true
-  const recipient = normalizeAddress(raw.recipient)
+  const recipient = normalizeWalletAddress(raw.recipient)
   const workerAddress = typeof raw.workerAddress === 'string' ? raw.workerAddress.trim() : ''
   const ownerStellar = typeof raw.ownerAddress === 'string' ? raw.ownerAddress.trim() : ''
   const tokenAddress = typeof raw.tokenAddress === 'string' ? raw.tokenAddress.trim() : ''
@@ -1039,6 +1058,8 @@ async function route(env: Env, request: Request): Promise<Response> {
   if (proofMatch?.[1] && proofMatch[2] && request.method === 'GET') return handleProofReceipt(env, request, proofMatch[1], proofMatch[2], cors)
   if (url.pathname === '/api/auth/challenge' && request.method === 'GET') return handleAuthChallenge(env, request, url, cors)
   if (url.pathname === '/api/auth/verify' && request.method === 'POST') return handleAuthVerify(env, request, cors)
+  if (url.pathname === '/api/auth/stellar/challenge' && request.method === 'GET') return handleStellarAuthChallenge(env, request, url, cors)
+  if (url.pathname === '/api/auth/stellar/verify' && request.method === 'POST') return handleStellarAuthVerify(env, request, cors)
   if (url.pathname === '/api/credits' && request.method === 'GET') return handleCredits(env, request, cors)
   if (url.pathname === '/api/generate' && request.method === 'POST') return handleGenerate(env, request, cors)
   if (url.pathname === '/api/refine' && request.method === 'POST') return handleRefine(env, request, cors)

@@ -76,7 +76,7 @@ import { createExamplePlan } from './lib/example'
 import { stubGenerate, stubRefinement } from './lib/stub'
 import { forgetTeamRoute, listTeamRoutes, rememberTeamRoute, type TeamRoute } from './lib/team-library'
 import { buildWalletInbox } from './lib/inbox'
-import { connectStellarWallet, signStellarTransaction } from './lib/stellar'
+import { connectStellarWallet, signStellarTransaction, stellarWalletAvailable } from './lib/stellar'
 
 type View = 'new' | 'workspace' | 'library'
 type Tone = 'info' | 'success' | 'error'
@@ -217,6 +217,23 @@ async function connectIdentity(): Promise<void> {
     inboxReady.value = false
     inboxError.value = null
     notify('Wallet connected. Your address is your Cairn identity.', 'success')
+  } else {
+    notify(session.lastError.value ?? 'Choose a wallet to continue.', 'error')
+  }
+}
+
+async function connectStellarIdentity(): Promise<void> {
+  if (!stellarWalletAvailable()) {
+    notify('Stellar sign-in needs Freighter. On mobile, open this page in the Freighter app browser, or connect a Nimiq wallet.', 'info')
+    return
+  }
+  const address = await session.connectStellar()
+  if (address) {
+    teamError.value = null
+    teamRoutes.value = listTeamRoutes(address)
+    inboxReady.value = false
+    inboxError.value = null
+    notify('Stellar wallet connected. Your address is your Cairn identity.', 'success')
   } else {
     notify(session.lastError.value ?? 'Choose a wallet to continue.', 'error')
   }
@@ -1343,6 +1360,7 @@ function ownIt(): void {
       @submit="generate"
       @example="openExample"
       @connect="connectIdentity"
+      @connect-stellar="connectStellarIdentity"
       @disconnect="disconnectIdentity"
       @open-team="openPendingTeam"
     />
